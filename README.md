@@ -29,14 +29,20 @@ one or many documents to [Flame 3.0](https://flame-enrich.org) in one click for 
   with the arrow keys and pressing Enter) opens a card with its name, identifier and links to the relevant
   databases (STRING, Ensembl, UniProt, GeneCards, PubChem, NCBI Taxonomy, QuickGO, OLS, TISSUES, DISEASES, MGI).
   A colour legend shows the counts per entity type and hides or shows each type.
-- **Entity tables, all together and per category**: an **All** tab lists every extracted term in one table, and
-  one tab per category (Genes/proteins, Chemicals, Organisms, Gene Ontology, Tissues, Diseases & phenotypes,
-  Environments) lists that category alone; each tab shows its number of terms. The tables are sortable and
-  searchable, for the current document, the current sheet or all documents. **Duplicates are grouped**: different
+- **Document and Entities in parallel tabs**: above the viewer, a **Document** tab shows the annotated document and
+  an **Entities** tab shows the entity tables and the Send to Flame panel; switching keeps your place in the
+  document, and clicking a mention in a table jumps back to it.
+- **Entity tables, all together and per category**: an **All sources** tab lists every extracted term in one table,
+  and one tab per category (Genes/proteins, Chemicals, Organisms, Gene Ontology, Tissues, Diseases & phenotypes,
+  Environments) lists that category alone; each tab shows its number of terms. The tables sort like Flame's
+  (click a header; ▲/▼), are searchable, select a row with a click, and cover the current document, the current
+  sheet or all documents. **Every identifier links to its source database** (Ensembl, PubChem, NCBI Taxonomy,
+  QuickGO, Disease Ontology, MGI, PomBase, OLS; STRING for non-Ensembl proteins), with further databases linked
+  next to it. **Duplicates are grouped**: different
   spellings of the same entity ("p53", "TP53") share one row, with mention counts per spelling and per document.
   **Ambiguous matches** (one name, several candidate entities) are grouped and flagged, and each candidate can be
   selected on its own. **Select all / none** act on the rows shown; a mention count jumps to the mention in the
-  document; **Download CSV** saves the table.
+  document; **Download CSV** saves the table, including each identifier's link.
 - **Send many documents to Flame 3.0 at once**: tick any number of documents and worksheets (or Select all) and
   send their selected genes in **one** request. Flame opens **one workspace** with **one list per document/sheet**,
   or with **one merged list**, as you choose.
@@ -103,6 +109,31 @@ OnTheFly 3.0 is a rewrite of OnTheFly 2.0 that keeps the text-mining part only.
 
 Limits: **10 MB per file** and **10 documents** at a time (configurable). Uploaded files are deleted after 24 hours.
 Very large inputs are cut or refused with a message; see [Security and resource limits](#security-and-resource-limits).
+
+## Working with Excel and other file types
+
+The Help page of the app has the full guide; in short:
+
+- **Excel / LibreOffice spreadsheets (`.xlsx`, `.xls`, `.ods`)**: every visible, non-empty worksheet becomes its own
+  sheet tab (hidden, empty and chart sheets are left out and listed). Formulas show their last saved value; dates
+  are shown as `YYYY-MM-DD`. Gene and protein **names** are recognised in any letter case (`abca13`, `ABCA13`), but
+  database identifiers in cells (e.g. Ensembl `ENSG…`) are not: keep a column of gene symbols, or paste identifier
+  lists straight into Flame. Beware of Excel turning gene symbols into dates (`SEPT2` → 2-Sep, `MARCH1` → 1-Mar):
+  format gene columns as Text. Pick the organism before annotating. Each sheet can be sent to Flame as its own
+  list. Limits: 50 sheets and 250,000 cells per workbook; 60,000 cells and 200 columns per sheet.
+- **CSV / TSV**: shown as a table (wide tables in blocks of columns); save as UTF-8 where possible.
+- **PDF**: shown as is. Scanned PDFs need OCR (see below), otherwise no text is found. Password-protected PDFs are
+  refused.
+- **Word, OpenOffice/LibreOffice, RTF**: converted with LibreOffice; text inside pictures is not read. If a file
+  does not convert, save it as PDF and upload that.
+- **Text, XML, pasted text**: laid out on pages as is; XML is indented (large XML as plain text).
+- **Images**: read with OCR; use printed text scanned at 300 dpi (at least 150 dpi) and check the results.
+- **PostScript**: converted with Ghostscript.
+
+**OCR, LibreOffice and Ghostscript** are external programs. The Docker image includes all of them, so a server
+started with `docker compose up` handles every format. When you run OnTheFly directly on your computer, install
+them (see [Installing them](#installing-them-to-enable-ocr-wordrtf-and-postscript)); until then the app marks the
+formats that need them as unavailable ("needs OCR on the server").
 
 ## Example files
 
@@ -202,15 +233,55 @@ serves `frontend/dist` when it exists (`ONTHEFLY_STATIC_DIR`). The example files
 
 Some conversions need programs on the server. The server finds them on the `PATH` (or through the variables
 below) and reports which ones are installed in `GET /api/config`; a file that needs a missing tool is refused
-with an explanatory message (HTTP 503).
+with an explanatory message (HTTP 503), and the web app marks those formats and examples as unavailable.
 
-| Tool | Needed for | Debian/Ubuntu packages |
-|---|---|---|
-| [LibreOffice](https://www.libreoffice.org/) Writer | `.doc .docx .odt .rtf` | `libreoffice-writer` |
-| [OCRmyPDF](https://ocrmypdf.readthedocs.io/) + [Tesseract](https://github.com/tesseract-ocr/tesseract) | images; scanned PDFs | `ocrmypdf tesseract-ocr tesseract-ocr-eng` |
-| [Ghostscript](https://www.ghostscript.com/) | `.ps .eps` (OCRmyPDF needs it too) | `ghostscript` |
+| Tool | Needed for | Debian/Ubuntu packages | Location setting |
+|---|---|---|---|
+| [OCRmyPDF](https://ocrmypdf.readthedocs.io/) + [Tesseract](https://github.com/tesseract-ocr/tesseract) | images; scanned PDFs (OCR) | `ocrmypdf tesseract-ocr tesseract-ocr-eng` | `OCRMYPDF_BIN` |
+| [Ghostscript](https://www.ghostscript.com/) | `.ps .eps` (OCRmyPDF needs it too) | `ghostscript` | `GS_BIN` |
+| [LibreOffice](https://www.libreoffice.org/) Writer | `.doc .docx .odt .rtf` | `libreoffice-writer` | `SOFFICE_BIN` |
 
-On macOS: `brew install --cask libreoffice` and `brew install ocrmypdf tesseract ghostscript`.
+#### Installing them (to enable OCR, Word/RTF and PostScript)
+
+**Docker** – nothing to install: the image already contains all three, so `docker compose up` gives a server that
+handles every format.
+
+**macOS** (with [Homebrew](https://brew.sh/)):
+
+```bash
+brew install ocrmypdf            # also installs Tesseract (English) and Ghostscript
+brew install --cask libreoffice  # for .doc/.docx/.odt/.rtf
+```
+
+For OCR in languages other than English: `brew install tesseract-lang`. LibreOffice is found in
+`/Applications/LibreOffice.app` automatically.
+
+**Debian / Ubuntu** (and Windows with [WSL](https://learn.microsoft.com/windows/wsl/install)):
+
+```bash
+sudo apt-get update
+sudo apt-get install ocrmypdf tesseract-ocr tesseract-ocr-eng ghostscript libreoffice-writer
+```
+
+**Fedora / RHEL / Rocky**:
+
+```bash
+sudo dnf install ocrmypdf tesseract tesseract-langpack-eng ghostscript libreoffice-writer
+```
+
+**Windows without WSL**: use Docker Desktop and the Docker image (above); the converters are not supported
+natively on Windows.
+
+Then **restart the OnTheFly server** (it detects the programs at start-up) and check:
+
+```bash
+ocrmypdf --version && tesseract --version && gs --version && soffice --version
+curl -s http://localhost:8080/api/config   # "converters": {"libreoffice": true, "ocr": true, "ghostscript": true}
+```
+
+In the app, the image and Office examples are then available, and the *Supported formats* table on the Help page
+shows every format as available. If a program is installed somewhere unusual, point the server to it, e.g.
+`OCRMYPDF_BIN=/opt/ocrmypdf/bin/ocrmypdf` or `SOFFICE_BIN=/opt/libreoffice/program/soffice`.
 
 Without any of them, OnTheFly still handles PDF files that contain text, spreadsheets (`.xlsx`, `.xls`, `.ods`),
 `.txt`, `.tsv`, `.csv`, `.xml` and pasted text: these are read and rendered to PDF in pure Python with bundled fonts.

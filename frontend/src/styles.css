@@ -179,7 +179,8 @@ main:focus {
 
 .workspace {
   display: grid;
-  grid-template-columns: var(--sidebar-w) minmax(0, 1fr) var(--entities-w);
+  /* Sidebar + main area; the entity table is a tab of the main area, parallel to the document viewer. */
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
   height: calc(100vh - var(--header-h));
   height: calc(100dvh - var(--header-h));
   min-height: 520px;
@@ -203,6 +204,97 @@ main:focus {
   min-width: 0;
   min-height: 0;
   background: var(--bg);
+}
+
+/* ------------------------------------------- Document | Entities view tabs */
+
+.view-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 8px 16px 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.view-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 18px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  margin-bottom: -1px;
+}
+.view-tab:hover {
+  color: var(--text);
+  background: var(--bg);
+}
+.view-tab.is-active {
+  color: var(--text);
+  background: var(--bg);
+  border-color: var(--border);
+  box-shadow: inset 0 3px 0 var(--accent);
+}
+.view-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.view-tab-count {
+  min-width: 1.6em;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--surface-2, #eef1f4);
+  color: var(--text);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.spinner.spinner-sm {
+  width: 12px;
+  height: 12px;
+  border-width: 2px;
+}
+
+/* Both panes share one grid cell; the inactive one is invisible but keeps its size and scroll position. */
+.view-panes {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+}
+.view-pane {
+  grid-area: 1 / 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.view-pane {
+  position: relative;
+  z-index: 1;
+}
+/* Descendants of the viewer (pages, text layer, highlights) set their own visibility, so hide them explicitly. */
+.view-pane.is-hidden,
+.view-pane.is-hidden * {
+  visibility: hidden !important;
+}
+.view-pane.is-hidden {
+  z-index: 0;
+  pointer-events: none;
+}
+.view-pane-entities {
+  overflow-y: auto;
+  background: var(--surface);
+}
+.view-pane-entities .entity-panel-inner {
+  max-width: 1400px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 16px 24px 32px;
 }
 
 .panel-section {
@@ -1430,4 +1522,21 @@ button.doc-name:hover {
   .site-nav a {
     padding: 6px 10px;
   }
+}
+
+/* Shell commands on the Help page. */
+.doc-code {
+  margin: 8px 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2, #f6f8fa);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  white-space: pre;
+}
+.doc-code code {
+  background: none;
+  padding: 0;
 }

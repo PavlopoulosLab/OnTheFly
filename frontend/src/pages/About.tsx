@@ -3,16 +3,9 @@ import { asset, DEFAULT_FLAME_URL } from '../components/Header'
 import type { AppConfig } from '../types'
 import { ExtLink, OnTheFlyCitations } from './helpParts'
 
-/** E-mail addresses are written out, as in OnTheFly 2.0, to keep them away from address harvesters. */
-const DEVELOPERS = [
-  { name: 'Fotis A. Baltoumas', email: 'baltoumas[at]fleming[dot]gr' },
-  { name: 'Sofia Zafeiropoulou', email: 'sofzafeiropoulou[at]gmail[dot]com' },
-  { name: 'Evangelos Karatzas', email: 'karatzas[at]fleming[dot]gr' },
-  { name: 'Georgios A. Pavlopoulos', email: 'pavlopoulos[at]fleming[dot]gr' },
-]
-
 export default function About({ config }: { config: AppConfig | null }) {
   const flameUrl = config?.flameUrl || DEFAULT_FLAME_URL
+  const retention = config?.retentionHours ?? 24
 
   return (
     <article className="doc-page about-page">
@@ -35,14 +28,6 @@ export default function About({ config }: { config: AppConfig | null }) {
           <ExtLink href="https://www.fleming.gr">Biomedical Sciences Research Center “Alexander Fleming”</ExtLink>,
           Greece.
         </p>
-        <h3>Developers</h3>
-        <ul className="people">
-          {DEVELOPERS.map((d) => (
-            <li key={d.name}>
-              <span className="person-name">{d.name}</span> <span className="person-email">{d.email}</span>
-            </li>
-          ))}
-        </ul>
         <h3>Contact</h3>
         <p>
           For questions, suggestions or bug reports, write to Georgios A. Pavlopoulos (pavlopoulos[at]fleming[dot]gr) or
@@ -107,7 +92,7 @@ export default function About({ config }: { config: AppConfig | null }) {
         <h2 id="about-privacy">Privacy</h2>
         <p>
           OnTheFly has no user accounts and uses no cookies or third-party trackers. The server keeps your documents only
-          to convert and display them and deletes them after 24 hours; like any web server it logs the date and time of
+          to convert and display them and deletes them after {retention} {retention === 1 ? 'hour' : 'hours'}; like any web server it logs the date and time of
           requests and the amount of data transferred, to keep the service running and secure. These data are accessed
           only by the administrators and are not passed to other organisations. Document text is sent to the JensenLab
           tagger for entity recognition, and the gene lists you choose to send go to Flame 3.0. See the{' '}

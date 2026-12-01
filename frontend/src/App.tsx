@@ -23,6 +23,7 @@ import {
   type EntityScope,
 } from './components/sheets'
 import UploadPanel from './components/UploadPanel'
+import ViewTabs, { VIEW_PANEL_ID, VIEW_TAB_ID, type MainView } from './components/ViewTabs'
 import WelcomePanel from './components/WelcomePanel'
 import {
   countsByCategory,
@@ -39,7 +40,7 @@ import { useHashRoute } from './components/route'
 import About from './pages/About'
 import Help from './pages/Help'
 import { sectionsOf } from './sections'
-import type { Mention } from './tables/grouping'
+import { groupEntities, type Mention } from './tables/grouping'
 import type {
   AnnotateResponse,
   AppConfig,
@@ -120,6 +121,8 @@ export default function App() {
   const [categories, setCategories] = useState<CategoryKey[]>(DEFAULT_CATEGORIES)
   const [visibleCategories, setVisibleCategories] = useState<ReadonlySet<CategoryKey>>(() => new Set(DEFAULT_CATEGORIES))
   const [scope, setScope] = useState<EntityScope>('document')
+  // The document viewer and the entity table are parallel tabs of the main area.
+  const [mainView, setMainView] = useState<MainView>('document')
   const [focus, setFocus] = useState<FocusRequest | null>(null)
 
   // Latest values for asynchronous callbacks (uploads, annotation) without re-creating them.
@@ -436,6 +439,8 @@ export default function App() {
 
   /** Jump to a mention: its document, and its sheet when the sheet shown does not contain it. */
   const focusMention = useCallback((m: Mention) => {
+    // Jumping to a mention from the table shows the document.
+    setMainView('document')
     setActiveDocId(m.docId)
     const doc = docsRef.current.find((d) => d.info.id === m.docId)
     if (doc && sectionsOf(doc.info).length > 0) {
@@ -463,6 +468,12 @@ export default function App() {
     [categories, docs],
   )
   const activeCounts = useMemo(() => countsByCategory(activeDoc, activeSection), [activeDoc, activeSection])
+  // Distinct entities of the document (or sheet) on screen, shown on the Entities tab.
+  const entityCount = useMemo(
+    () => (activeDoc?.annotation && activeDoc.pageTexts ? groupEntities(docs, activeDoc.info.id, activeSection).length : null),
+    [docs, activeDoc, activeSection],
+  )
+  const activeAnnotating = !!activeDoc && (activeDoc.status === 'annotating' || (activeDoc.status === 'ready' && !activeDoc.pageTexts))
   const flameUrl = config?.flameUrl || DEFAULT_FLAME_URL
   const occupiedCount = docs.length + uploads.filter((u) => u.status !== 'error').length
   const loadingExamples = useMemo(
@@ -552,7 +563,7 @@ export default function App() {
             </section>
           </aside>
 
-          <section className="viewer-panel" aria-label="Document viewer" ref={viewerPanelRef}>
+          <section className="viewer-panel" aria-label="Document and entities" ref={viewerPanelRef}>
             {docs.length === 0 ? (
               <WelcomePanel config={config} busy={uploads.some((u) => u.status !== 'error')} />
             ) : (
@@ -565,58 +576,75 @@ export default function App() {
                     onChange={changeSheet}
                   />
                 )}
-                <Legend
-                  categories={legendCategories}
-                  visible={visibleCategories}
-                  onToggle={toggleVisible}
-                  counts={activeCounts}
-                />
-                <div className="viewer-stack">
-                  {docs.map((doc) => {
-                    const active = doc.info.id === activeDocId
-                    return (
-                      <div
-                        key={doc.info.id}
-                        id={panelId(doc.info.id)}
-                        role="tabpanel"
-                        aria-labelledby={tabId(doc.info.id)}
-                        className={`viewer-slot${active ? ' is-active' : ''}`}
-                      >
-                        <PdfViewer
-                          key={viewerGenerations[doc.info.id] ?? 0}
-                          doc={doc}
-                          section={activeSectionOf(doc.info, activeSections[doc.info.id])}
-                          onLoadError={onLoadError}
-                          onPageTexts={onPageTexts}
-                          proteinInfo={proteinInfo}
-                          visibleCategories={visibleCategories}
-                          selected={selected}
-                          onSelect={onSelect}
-                          focus={focus?.docId === doc.info.id ? focus.target : undefined}
-                        />
-                      </div>
-                    )
-                  })}
+                <ViewTabs view={mainView} onChange={setMainView} entityCount={entityCount} annotating={activeAnnotating} />
+                {/* Both panes stay mounted; the hidden one keeps its scroll position and rendered pages. */}
+                <div className="view-panes">
+                  <div
+                    id={VIEW_PANEL_ID('document')}
+                    role="tabpanel"
+                    aria-labelledby={VIEW_TAB_ID('document')}
+                    className={`view-pane view-pane-document${mainView === 'document' ? '' : ' is-hidden'}`}
+                    aria-hidden={mainView !== 'document'}
+                  >
+                    <Legend
+                      categories={legendCategories}
+                      visible={visibleCategories}
+                      onToggle={toggleVisible}
+                      counts={activeCounts}
+                    />
+                    <div className="viewer-stack">
+                      {docs.map((doc) => {
+                        const active = doc.info.id === activeDocId
+                        return (
+                          <div
+                            key={doc.info.id}
+                            id={panelId(doc.info.id)}
+                            role="tabpanel"
+                            aria-labelledby={tabId(doc.info.id)}
+                            className={`viewer-slot${active ? ' is-active' : ''}`}
+                          >
+                            <PdfViewer
+                              key={viewerGenerations[doc.info.id] ?? 0}
+                              doc={doc}
+                              section={activeSectionOf(doc.info, activeSections[doc.info.id])}
+                              onLoadError={onLoadError}
+                              onPageTexts={onPageTexts}
+                              proteinInfo={proteinInfo}
+                              visibleCategories={visibleCategories}
+                              selected={selected}
+                              onSelect={onSelect}
+                              focus={focus?.docId === doc.info.id ? focus.target : undefined}
+                            />
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+                  <div
+                    id={VIEW_PANEL_ID('entities')}
+                    role="tabpanel"
+                    aria-labelledby={VIEW_TAB_ID('entities')}
+                    className={`view-pane view-pane-entities${mainView === 'entities' ? '' : ' is-hidden'}`}
+                    aria-hidden={mainView !== 'entities'}
+                  >
+                    <EntityPanel
+                      docs={docs}
+                      activeDocId={activeDocId}
+                      activeSection={activeSection}
+                      scope={scope}
+                      onScope={setScope}
+                      selected={selected}
+                      onSelect={onSelect}
+                      proteinInfo={proteinInfo}
+                      onFocusMention={focusMention}
+                      organisms={organisms}
+                      config={config}
+                    />
+                  </div>
                 </div>
               </>
             )}
           </section>
-
-          <aside className="entity-panel" aria-label="Entities">
-            <EntityPanel
-              docs={docs}
-              activeDocId={activeDocId}
-              activeSection={activeSection}
-              scope={scope}
-              onScope={setScope}
-              selected={selected}
-              onSelect={onSelect}
-              proteinInfo={proteinInfo}
-              onFocusMention={focusMention}
-              organisms={organisms}
-              config={config}
-            />
-          </aside>
         </div>
 
         {route === 'help' && <Help config={config} organisms={organisms} examples={examples} />}

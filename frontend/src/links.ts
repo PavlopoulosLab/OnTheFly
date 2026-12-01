@@ -41,21 +41,37 @@ export function linksFor(ref: EntityRef, protein?: ProteinInfo): DbLink[] {
     case -25:
       return [ols('bto', id), { label: 'TISSUES', url: `https://tissues.jensenlab.org/Entity?type1=-25&id1=${enc(id)}` }]
     case -26:
-      return [ols('doid', id), { label: 'DISEASES', url: `https://diseases.jensenlab.org/Entity?type1=-26&id1=${enc(id)}` }]
+      return [
+        { label: 'Disease Ontology', url: `https://disease-ontology.org/?id=${enc(id)}` },
+        ols('doid', id),
+        { label: 'DISEASES', url: `https://diseases.jensenlab.org/Entity?type1=-26&id1=${enc(id)}` },
+      ]
     case -27:
       return [ols('envo', id)]
     case -28:
       return [ols('apo', id)]
     case -29:
-      return [ols('fypo', id)]
+      return [{ label: 'PomBase', url: `https://www.pombase.org/term/${enc(id)}` }, ols('fypo', id)]
     case -30:
     case -36:
-      return [ols('mp', id), { label: 'MGI', url: `https://www.informatics.jax.org/vocab/mp_ontology/${enc(id)}` }]
+      return [{ label: 'MGI', url: `https://www.informatics.jax.org/vocab/mp_ontology/${enc(id)}` }, ols('mp', id)]
     case -31:
       return [ols('nbo', id)]
     default:
       return [{ label: 'OLS search', url: `https://www.ebi.ac.uk/ols4/search?q=${enc(id)}` }]
   }
+}
+
+/**
+ * The page of the database that defines the identifier (the "original data source"), used to make the
+ * identifier itself a link: Ensembl for Ensembl protein ids, STRING for other protein ids, PubChem for
+ * compounds, NCBI Taxonomy for organisms, QuickGO for GO terms, Disease Ontology for diseases, MGI for
+ * mammalian phenotypes, PomBase for FYPO, OLS for the other ontologies.
+ */
+export function sourceLink(ref: EntityRef, protein?: ProteinInfo): DbLink | null {
+  const links = linksFor(ref, protein)
+  if (ref.type > 0) return links.find((l) => l.label === 'Ensembl') ?? links[0] ?? null
+  return links[0] ?? null
 }
 
 /** Human-friendly identifier: PubChem CIDs as "CID 2244", everything else unchanged. */

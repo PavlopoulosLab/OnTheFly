@@ -53,8 +53,8 @@ describe('rows', () => {
   it('exports CSV with one line per ambiguous candidate and quoted cells', () => {
     const csv = rowsToCsv(sortRows(rowsOf(), { key: 'mentions', dir: 'desc' }), { includeDocuments: true, proteinInfo, shown: ALL })
     const lines = csv.trim().split('\r\n')
-    expect(lines[0]).toBe('Name,Category,Identifier,Type code,Description,Matched text,Mentions,Documents,Ambiguous')
-    expect(lines[1]).toBe('TP53,Gene / protein,ENSP00000269305,9606,Cellular tumor antigen p53,p53 x3,3,"paper, ""draft"".pdf (3)",no')
+    expect(lines[0]).toBe('Name,Category,Identifier,Link,Type code,Description,Matched text,Mentions,Documents,Ambiguous')
+    expect(lines[1]).toBe('TP53,Gene / protein,ENSP00000269305,https://www.ensembl.org/id/ENSP00000269305,9606,Cellular tumor antigen p53,p53 x3,3,"paper, ""draft"".pdf (3)",no')
     expect(lines).toHaveLength(1 + 5) // TP53, aspirin, two COX-2 candidates, PTGS2
     expect(lines.filter((l) => l.includes('yes (2 candidates)'))).toHaveLength(2)
   })

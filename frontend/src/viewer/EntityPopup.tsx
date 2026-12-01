@@ -1,7 +1,7 @@
 import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { categoryOf } from '../categories'
-import { displayId, linksFor } from '../links'
+import { displayId, linksFor, sourceLink } from '../links'
 import type { EntityRef, ProteinInfo, SelectionProps } from '../types'
 import { refKey } from '../types'
 
@@ -103,7 +103,8 @@ const EntityPopup = forwardRef<EntityPopupHandle, EntityPopupProps>(function Ent
           const def = categoryOf(c)
           const info = c.type > 0 ? proteinInfo[c.id] : undefined
           const name = info?.name || text
-          const links = linksFor(c, info)
+          const source = sourceLink(c, info)
+          const links = linksFor(c, info).filter((l) => l.url !== source?.url)
           return (
             <li key={key} className="otf-popup-item">
               <div className="otf-popup-cat">
@@ -113,7 +114,13 @@ const EntityPopup = forwardRef<EntityPopupHandle, EntityPopupProps>(function Ent
               <div className="otf-popup-name">{name}</div>
               {info?.annotation && <div className="otf-popup-desc">{info.annotation}</div>}
               <div className="otf-popup-id">
-                <code>{displayId(c)}</code>
+                {source ? (
+                  <a href={source.url} target="_blank" rel="noopener noreferrer" title={`Open ${displayId(c)} in ${source.label}`}>
+                    <code>{displayId(c)}</code> <span className="otf-popup-source">{source.label} ↗</span>
+                  </a>
+                ) : (
+                  <code>{displayId(c)}</code>
+                )}
               </div>
               {links.length > 0 && (
                 <div className="otf-popup-links">

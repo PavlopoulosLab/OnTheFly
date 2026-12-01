@@ -1,7 +1,7 @@
 // Table row model for EntityTable: display values, filtering, sorting and CSV export (pure functions).
 
 import { CATEGORY_BY_KEY, categoryOf, isGene } from '../categories'
-import { displayId } from '../links'
+import { displayId, sourceLink } from '../links'
 import { sectionForPage, targetName } from '../sections'
 import type { CategoryKey, DocumentInfo, DocumentSection, EntityRef, LoadedDocument, ProteinInfo, RefKey } from '../types'
 import { refKey } from '../types'
@@ -162,7 +162,7 @@ export function rowsToCsv(
   rows: EntityRow[],
   opts: { includeDocuments: boolean; proteinInfo: Record<string, ProteinInfo>; shown: ReadonlySet<CategoryKey> },
 ): string {
-  const header = ['Name', 'Category', 'Identifier', 'Type code', 'Description', 'Matched text', 'Mentions']
+  const header = ['Name', 'Category', 'Identifier', 'Link', 'Type code', 'Description', 'Matched text', 'Mentions']
   if (opts.includeDocuments) header.push('Documents')
   header.push('Ambiguous')
   const lines = [header.map(csvCell).join(',')]
@@ -173,6 +173,7 @@ export function rowsToCsv(
         row.group.ambiguous ? candidateName(c, opts.proteinInfo) ?? row.topSurface : row.name,
         categoryOf(c)!.label,
         displayId(c),
+        sourceLink(c, isGene(c) ? opts.proteinInfo[c.id] : undefined)?.url ?? '',
         c.type,
         isGene(c) ? opts.proteinInfo[c.id]?.annotation ?? '' : '',
         formatSurfaces(row).replace(/×/g, 'x'),

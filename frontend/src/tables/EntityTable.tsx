@@ -1,11 +1,11 @@
 // Sortable, searchable table of the entities found in one document, one worksheet or all documents, with
-// selection. Tabs: "All" plus one per category group with matches; every tab is the same table restricted
+// selection. Tabs: "All sources" plus one per category group with matches; every tab is the same table restricted
 // to that group, and Select all / Select none / CSV act on the rows visible in the current tab.
 
 import type { KeyboardEvent } from 'react'
 import { memo, useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { CATEGORY_BY_KEY, categoryOf, isGene } from '../categories'
-import { displayId, linksFor } from '../links'
+import { displayId, linksFor, sourceLink } from '../links'
 import { targetName } from '../sections'
 import type { CategoryKey, DocumentSection, EntityRef, LoadedDocument, ProteinInfo, RefKey, SelectionProps } from '../types'
 import { parseRefKey, refKey } from '../types'
@@ -421,9 +421,11 @@ function SortHeader({
     <th scope="col" aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'} className={numeric ? 'et-num' : undefined}>
       <button type="button" className="et-sort" onClick={() => onSort(k)}>
         {label}
-        <span className="et-sort-icon" aria-hidden="true">
-          {active ? (sort.dir === 'asc' ? '▲' : '▼') : '↕'}
-        </span>
+        {active && (
+          <span className="et-sort-icon" aria-hidden="true">
+            {sort.dir === 'asc' ? '▲' : '▼'}
+          </span>
+        )}
       </button>
     </th>
   )
@@ -434,8 +436,7 @@ function CategoryCell({ refs }: { refs: EntityRef[] }) {
   return (
     <>
       {cats.map((c) => (
-        <span key={c.key} className="et-category">
-          <span className="et-swatch" style={{ background: c.color }} aria-hidden="true" />
+        <span key={c.key} className="et-category et-tag" style={{ background: c.color }}>
           {c.label}
         </span>
       ))}
@@ -444,11 +445,25 @@ function CategoryCell({ refs }: { refs: EntityRef[] }) {
 }
 
 function IdentifierCell({ entity, protein }: { entity: EntityRef; protein?: ProteinInfo }) {
+  const source = sourceLink(entity, protein)
+  const others = linksFor(entity, protein).filter((l) => l.url !== source?.url)
   return (
     <>
-      <code className="et-id">{displayId(entity)}</code>
+      {source ? (
+        <a
+          className="et-id et-id-link"
+          href={source.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={`Open ${displayId(entity)} in ${source.label}`}
+        >
+          <code>{displayId(entity)}</code>
+        </a>
+      ) : (
+        <code className="et-id">{displayId(entity)}</code>
+      )}
       <span className="et-links">
-        {linksFor(entity, protein).map((l) => (
+        {others.map((l) => (
           <a key={l.label} href={l.url} target="_blank" rel="noopener noreferrer" title={`Open ${displayId(entity)} in ${l.label}`}>
             {l.label}
           </a>
@@ -502,6 +517,11 @@ function DocumentsCell({ row }: { row: EntityRow }) {
   )
 }
 
+/** Row clicks toggle selection (as in Flame), except on links, buttons, inputs and labels inside the row. */
+function isInteractive(target: EventTarget): boolean {
+  return target instanceof Element && target.closest('a, button, input, label, select, textarea') !== null
+}
+
 interface RowCallbacks {
   showDocs: boolean
   proteinInfo: Record<string, ProteinInfo>
@@ -521,7 +541,10 @@ const EntityRowView = memo(function EntityRowView({
   const entity = row.group.candidates[0]
   const protein = isGene(entity) ? proteinInfo[entity.id] : undefined
   return (
-    <tr className={checked ? 'et-selected' : undefined}>
+    <tr
+      className={`et-row${checked ? ' et-selected' : ''}`}
+      onClick={(e) => !isInteractive(e.target) && onToggleKey(row.group.id, !checked)}
+    >
       <td className="et-col-check">
         <input
           type="checkbox"
@@ -582,7 +605,10 @@ const AmbiguousRows = memo(function AmbiguousRows({
   const toggle = () => onToggleExpanded(row.group.id)
   return (
     <>
-      <tr className={`et-ambiguous${selectedSet.size ? ' et-selected' : ''}`}>
+      <tr
+        className={`et-row et-ambiguous${selectedSet.size ? ' et-selected' : ''}`}
+        onClick={(e) => !isInteractive(e.target) && toggle()}
+      >
         <td className="et-col-check">
           <button
             type="button"
@@ -629,7 +655,12 @@ const AmbiguousRows = memo(function AmbiguousRows({
           const protein = isGene(c) ? proteinInfo[c.id] : undefined
           const name = candidateName(c, proteinInfo)
           return (
-            <tr key={key} id={`${subId}-${key}`} className={`et-candidate${selectedSet.has(key) ? ' et-selected' : ''}`}>
+            <tr
+              key={key}
+              id={`${subId}-${key}`}
+              className={`et-row et-candidate${selectedSet.has(key) ? ' et-selected' : ''}`}
+              onClick={(e) => !isInteractive(e.target) && onToggleKey(key, !selectedSet.has(key))}
+            >
               <td className="et-col-check">
                 <input
                   type="checkbox"
@@ -659,7 +690,7 @@ const AmbiguousRows = memo(function AmbiguousRows({
           <td className="et-col-check" />
           <td colSpan={showDocs ? 6 : 5} className="et-muted">
             {n - candidates.length === 1 ? '1 more candidate is' : `${n - candidates.length} more candidates are`} in other
-            categories; the All tab lists every candidate.
+            categories; the All sources tab lists every candidate.
           </td>
         </tr>
       )}

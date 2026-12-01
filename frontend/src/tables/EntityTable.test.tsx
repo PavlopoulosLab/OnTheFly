@@ -122,6 +122,30 @@ describe('EntityTable', () => {
     expect(container.textContent).toContain('No entities were found in this document')
   })
 
+  it('selects a row by clicking anywhere on it, as in Flame, but not when clicking a link or button', () => {
+    const { selection } = renderTable([docA], 'a')
+    const tp53 = bodyRows().find((tr) => tr.querySelector('.et-name')?.textContent?.startsWith('TP53'))!
+    click(tp53.querySelector('.et-name')!)
+    expect([...selection.current]).toEqual(['9606:ENSP00000269305'])
+    expect(tp53.className).toContain('et-selected')
+    // Links and the mentions button keep their own behaviour.
+    const link = tp53.querySelector('a')!
+    link.addEventListener('click', (e) => e.preventDefault())
+    click(link)
+    click(tp53.querySelector('.et-mentions')!)
+    expect([...selection.current]).toEqual(['9606:ENSP00000269305'])
+    click(tp53.querySelector('.et-name')!)
+    expect(selection.current.size).toBe(0)
+  })
+
+  it('shows sort arrows only on the sorted column, as in Flame', () => {
+    renderTable([docA], 'a')
+    const icons = [...container.querySelectorAll('th .et-sort-icon')]
+    expect(icons).toHaveLength(1)
+    expect(icons[0].closest('th')!.textContent).toContain('Mentions')
+    expect(icons[0].textContent).toBe('▼')
+  })
+
   it('sorts by mentions descending by default and toggles with header clicks', () => {
     renderTable([docA], 'a')
     expect(names()).toEqual(['TP53', 'aspirin', 'COX-2', 'PTGS2'])
@@ -187,14 +211,14 @@ describe('EntityTable', () => {
     renderTable([docM], 'm')
     const list = container.querySelector('[role="tablist"]')!
     expect(list.getAttribute('aria-label')).toBe('Entity categories')
-    expect(tabs().map((t) => t.textContent)).toEqual(['All (4)', 'Genes/proteins (1)', 'Chemicals (2)', 'Diseases & phenotypes (2)'])
+    expect(tabs().map((t) => t.textContent)).toEqual(['All sources (4)', 'Genes/proteins (1)', 'Chemicals (2)', 'Diseases & phenotypes (2)'])
     const panel = container.querySelector('[role="tabpanel"]')!
-    expect(tab('All').getAttribute('aria-selected')).toBe('true')
-    expect(tab('All').tabIndex).toBe(0)
+    expect(tab('All sources').getAttribute('aria-selected')).toBe('true')
+    expect(tab('All sources').tabIndex).toBe(0)
     expect(tab('Chemicals').getAttribute('aria-selected')).toBe('false')
     expect(tab('Chemicals').tabIndex).toBe(-1)
     expect(tabs().every((t) => t.getAttribute('aria-controls') === panel.id)).toBe(true)
-    expect(panel.getAttribute('aria-labelledby')).toBe(tab('All').id)
+    expect(panel.getAttribute('aria-labelledby')).toBe(tab('All sources').id)
     expect(names().sort()).toEqual(['ASA', 'aspirin', 'cancer', 'TP53'].sort())
 
     click(tab('Chemicals'))
@@ -214,7 +238,7 @@ describe('EntityTable', () => {
     expect(subRows).toHaveLength(2)
     expect(subRows[0].textContent).toContain(CANCER.id)
     expect(subRows[1].textContent).toContain('1 more candidate is in other categories')
-    click(tab('All'))
+    click(tab('All sources'))
     expect(bodyRows().filter((tr) => tr.classList.contains('et-candidate')).map((tr) => tr.textContent)).toEqual([
       expect.stringContaining('CID 2244'),
       expect.stringContaining(CANCER.id),
@@ -223,31 +247,31 @@ describe('EntityTable', () => {
 
   it('moves between tabs with the arrow keys, Home and End', () => {
     renderTable([docM], 'm')
-    act(() => tab('All').focus())
-    keyDown(tab('All'), 'ArrowRight')
+    act(() => tab('All sources').focus())
+    keyDown(tab('All sources'), 'ArrowRight')
     expect(tab('Genes').getAttribute('aria-selected')).toBe('true')
     expect(document.activeElement).toBe(tab('Genes'))
     keyDown(tab('Genes'), 'End')
     expect(document.activeElement).toBe(tab('Diseases'))
     keyDown(tab('Diseases'), 'ArrowRight')
-    expect(document.activeElement).toBe(tab('All'))
-    keyDown(tab('All'), 'ArrowLeft')
+    expect(document.activeElement).toBe(tab('All sources'))
+    keyDown(tab('All sources'), 'ArrowLeft')
     expect(tab('Diseases').getAttribute('aria-selected')).toBe('true')
     keyDown(tab('Diseases'), 'Home')
-    expect(tab('All').getAttribute('aria-selected')).toBe('true')
-    expect(tabs().filter((t) => t.tabIndex === 0)).toEqual([tab('All')])
+    expect(tab('All sources').getAttribute('aria-selected')).toBe('true')
+    expect(tabs().filter((t) => t.tabIndex === 0)).toEqual([tab('All sources')])
   })
 
   it('remembers the active tab per scope and falls back to All', () => {
     const { setScope } = renderTable([docM, docA], 'm')
     click(tab('Chemicals'))
     setScope('a')
-    expect(tab('All').getAttribute('aria-selected')).toBe('true')
+    expect(tab('All sources').getAttribute('aria-selected')).toBe('true')
     click(tab('Genes'))
     setScope('m')
     expect(tab('Chemicals').getAttribute('aria-selected')).toBe('true')
     setScope(null)
-    expect(tab('All').getAttribute('aria-selected')).toBe('true')
+    expect(tab('All sources').getAttribute('aria-selected')).toBe('true')
     setScope('a')
     expect(tab('Genes').getAttribute('aria-selected')).toBe('true')
   })
@@ -320,7 +344,7 @@ describe('EntityTable', () => {
   it('restricts the table to one worksheet', () => {
     const { onFocusMention, setScope } = renderTable([book, docB], 'book', undefined, SHEET_1)
     expect(names()).toEqual(['TP53', 'aspirin'])
-    expect(tabs().map((t) => t.textContent)).toEqual(['All (2)', 'Genes/proteins (1)', 'Chemicals (1)'])
+    expect(tabs().map((t) => t.textContent)).toEqual(['All sources (2)', 'Genes/proteins (1)', 'Chemicals (1)'])
     const mentions = bodyRows()[0].querySelector('.et-mentions')!
     click(mentions)
     click(mentions)

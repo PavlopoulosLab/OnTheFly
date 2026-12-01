@@ -431,3 +431,16 @@
   color: #5f6b7a;
   font-size: 12px;
 }
+
+/* The identifier in a hover card links to its source database. */
+.otf-popup-id a {
+  text-decoration: none;
+}
+.otf-popup-id a code {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.otf-popup-source {
+  font-size: 0.75rem;
+  opacity: 0.8;
+}

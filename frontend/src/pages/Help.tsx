@@ -5,6 +5,7 @@ import { asset, DEFAULT_FLAME_URL } from '../components/Header'
 import { hrefOf, scrollToId } from '../components/route'
 import type { AppConfig, ExampleFile, Organism } from '../types'
 import ExamplesSection from './ExamplesSection'
+import FileTypesSection from './FileTypesSection'
 import FlameSection from './FlameSection'
 import { ExtLink, FlameCitations, OnTheFlyCitations, Section } from './helpParts'
 import { CategoriesSection, FormatsSection } from './ReferenceSections'
@@ -23,6 +24,7 @@ const SECTIONS = [
   { id: 'help-overview', title: 'What OnTheFly does' },
   { id: 'help-flame', title: 'Functional enrichment with Flame 3.0' },
   { id: 'help-formats', title: 'Supported formats and limits' },
+  { id: 'help-filetypes', title: 'Working with Excel and other file types (and installing OCR)' },
   { id: 'help-examples', title: 'Example files' },
   { id: 'help-steps', title: 'Step by step' },
   { id: 'help-documents', title: 'Documents, tabs and sheets' },
@@ -115,6 +117,8 @@ export default function Help({ config, organisms, examples }: HelpProps) {
 
       <FormatsSection config={config} />
 
+      <FileTypesSection config={config} />
+
       <ExamplesSection examples={examples} config={config} />
 
       <Section id="help-steps" title="Step by step">
@@ -144,9 +148,11 @@ export default function Help({ config, organisms, examples }: HelpProps) {
             over one for details and database links.
           </li>
           <li>
-            <strong>Review the entities</strong> in the table on the right, for the current sheet, the current document or
-            all documents. The <em>All</em> tab lists every term; the other tabs list one entity type each. Sort by any
-            column, search, and click the number of mentions to jump to a mention in the document.{' '}
+            <strong>Review the entities</strong> in the <em>Entities</em> tab, next to the <em>Document</em> tab above the
+            viewer, for the current sheet, the current document or all documents. The <em>All sources</em> tab lists
+            every term; the other tabs list one entity type each (genes/proteins, chemicals, diseases…). Sort by any
+            column (as in Flame), search, click a row to select it, and click the number of mentions to jump back to the
+            document at that mention. Every identifier links to the database it comes from.{' '}
             <em>Download CSV</em> saves the current tab.
           </li>
           <li>
@@ -177,9 +183,9 @@ export default function Help({ config, organisms, examples }: HelpProps) {
           </li>
           <li>
             Each sheet keeps its own highlights: the colour legend counts the terms of the sheet shown, and the entity
-            panel can be limited to <em>This sheet</em>. Choosing a sheet tab switches the entity panel to that sheet
+            table in the <em>Entities</em> tab can be limited to <em>This sheet</em>. Choosing a sheet tab switches the entity table to that sheet
             (unless it shows all documents). Clicking a mention in the table opens the right document and, if needed,
-            the sheet that contains it.
+            the sheet that contains it (and switches to the <em>Document</em> tab).
           </li>
           <li>
             Annotation runs separately for every document, so documents can be added while others are still being
@@ -220,7 +226,12 @@ export default function Help({ config, organisms, examples }: HelpProps) {
       <Section id="help-tables" title="Entity tables: tabs, duplicates and ambiguous matches">
         <ul>
           <li>
-            <strong>All terms together, and one tab per type.</strong> The <em>All</em> tab lists every term found, of
+            <strong>Document and Entities side by side.</strong> Above the viewer, the <em>Document</em> tab shows the
+            annotated document and the <em>Entities</em> tab (with the number of distinct entities) shows the tables and
+            the Flame panel. Switching between them keeps your place in the document.
+          </li>
+          <li>
+            <strong>All terms together, and one tab per type.</strong> The <em>All sources</em> tab lists every term found, of
             every type, in one table. Next to it there is one tab for each type of entity that was found, with the
             number of terms in brackets: {CATEGORY_GROUPS.join(', ')}. Every tab is the same sortable table, limited to
             its type; tabs without terms are not shown. <em>Select all</em>, <em>Select none</em> and{' '}
@@ -236,6 +247,16 @@ export default function Help({ config, organisms, examples }: HelpProps) {
             to the same entity (“p53” and “TP53”), is one row. The row shows each written form with its count (for
             example “p53 ×3, TP53 ×1”) and the total number of mentions. Clicking the number of mentions shows the
             mentions in the document one after the other.
+          </li>
+          <li>
+            <strong>Sortable like Flame’s tables.</strong> Click a column header to sort (▲ ascending, ▼ descending;
+            numbers start with the largest); click it again to reverse. Click anywhere on a row to select or deselect it.
+          </li>
+          <li>
+            <strong>Every identifier is a link</strong> to the database that defines it: Ensembl for Ensembl protein ids
+            (STRING for other proteins), PubChem for compounds, NCBI Taxonomy for organisms, QuickGO for GO terms, the
+            Disease Ontology for diseases, MGI for mammalian phenotypes and OLS for the other ontologies. Further
+            databases are linked next to it, and the CSV download includes the link of every identifier.
           </li>
           <li>
             <strong>Ambiguous matches are grouped and flagged.</strong> When a text matches several entities (for example
@@ -277,7 +298,8 @@ export default function Help({ config, organisms, examples }: HelpProps) {
         <ol>
           <li>Select the genes/proteins you are interested in, in as many documents and sheets as you like.</li>
           <li>
-            In the <em>Functional enrichment with Flame 3.0</em> panel below the entity table, every annotated document
+            In the <em>Functional enrichment with Flame 3.0</em> panel below the entity table (in the{' '}
+            <em>Entities</em> tab), every annotated document
             (and every sheet of a workbook) is listed with the number of selected genes it contains.{' '}
             <strong>Tick one or many</strong> of them, or use <em>Select all</em> / <em>Select none</em>.
           </li>

@@ -1,4 +1,4 @@
-// Category tabs of the entity table: "All" plus one tab per category group (CategoryDef.group). Pure functions.
+// Category tabs of the entity table: "All sources" plus one tab per category group (CategoryDef.group). Pure functions.
 
 import type { CategoryDef } from '../categories'
 import { CATEGORIES } from '../categories'
@@ -10,11 +10,11 @@ export type TabId = 'all' | CategoryGroup
 
 export interface EntityTab {
   id: TabId
-  /** "All" or the group name, e.g. "Genes/proteins". */
+  /** "All sources" or the group name, e.g. "Genes/proteins". */
   label: string
   /** Rows in this tab (ignoring the search box). */
   count: number
-  /** Highlight colour of the group's first category; undefined for "All". */
+  /** Highlight colour of the group's first category; undefined for "All sources". */
   color?: string
 }
 
@@ -26,7 +26,7 @@ const KEYS_BY_GROUP = new Map<CategoryGroup, ReadonlySet<CategoryKey>>(
   CATEGORY_GROUPS.map((g) => [g, new Set(CATEGORIES.filter((c) => c.group === g).map((c) => c.key))]),
 )
 
-/** Categories a tab shows: every category for "All", else the categories of that group. */
+/** Categories a tab shows: every category for "All sources", else the categories of that group. */
 export function tabCategories(tab: TabId): ReadonlySet<CategoryKey> {
   return tab === 'all' ? ALL_KEYS : KEYS_BY_GROUP.get(tab) ?? new Set()
 }
@@ -37,9 +37,9 @@ export function rowInTab(row: EntityRow, tab: TabId): boolean {
   return row.group.categories.some((c) => keys.has(c))
 }
 
-/** "All" (always) followed by the groups that have at least one row, in CATEGORIES order. */
+/** "All sources" (always) followed by the groups that have at least one row, in CATEGORIES order. */
 export function tabsFor(rows: EntityRow[]): EntityTab[] {
-  const tabs: EntityTab[] = [{ id: 'all', label: 'All', count: rows.length }]
+  const tabs: EntityTab[] = [{ id: 'all', label: 'All sources', count: rows.length }]
   for (const g of CATEGORY_GROUPS) {
     const count = rows.filter((r) => rowInTab(r, g)).length
     if (count > 0) tabs.push({ id: g, label: g, count, color: CATEGORIES.find((c) => c.group === g)!.color })

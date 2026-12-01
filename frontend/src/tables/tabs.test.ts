@@ -45,7 +45,7 @@ describe('tabs', () => {
     expect(rowInTab(asa, 'Diseases & phenotypes')).toBe(true)
     expect(rowInTab(asa, 'Genes/proteins')).toBe(false)
     expect(rowInTab(asa, 'all')).toBe(true)
-    expect(tabsFor([])).toEqual([{ id: 'all', label: 'All', count: 0 }])
+    expect(tabsFor([])).toEqual([{ id: 'all', label: 'All sources', count: 0 }])
   })
 
   it('names CSV files onthefly_<scope>_<tab>.csv', () => {
