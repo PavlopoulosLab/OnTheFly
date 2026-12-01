@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 import re
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 
@@ -19,6 +19,7 @@ log = logging.getLogger(__name__)
 
 MAX_LISTS = 10
 MAX_IDS_PER_LIST = 20_000
+# Stricter than Flame's 80 so names stay readable in Flame's UI; the web app shortens names to the same length.
 MAX_NAME_CHARS = 60
 TIMEOUT = httpx.Timeout(60.0, connect=15.0)
 
@@ -112,8 +113,28 @@ def _flame_message(response: httpx.Response) -> str:
     return text[:200] if text and "<" not in text[:1] else ""
 
 
-async def send_to_flame(base_url: str, payload: dict) -> dict:
-    """POST the lists to Flame; returns a FlameResponse dict. Raises FlameError(502) on any failure."""
+def workspace_link(base_url: str, link: str, allowed_hosts: set[str] | None = None) -> str:
+    """Flame's workspace link made absolute; FlameError(502) unless it is http(s) on an allowed host.
+
+    The browser opens this link, so it must not be anything Flame (or whoever answers in its name)
+    chooses: no javascript: or data: URLs, no other sites.
+    """
+    url = urljoin(base_url.rstrip("/") + "/", link.strip())
+    parts = urlsplit(url)
+    hosts = {h.lower() for h in (allowed_hosts or {urlsplit(base_url).hostname or ""}) if h}
+    # flame-enrich.org answers with links on www.flame-enrich.org: treat a host and its www. form as the same site.
+    hosts |= {f"www.{h}" for h in hosts if not h.startswith("www.")} | {h[4:] for h in hosts if h.startswith("www.")}
+    if parts.scheme not in ("http", "https") or not parts.hostname or parts.hostname.lower() not in hosts:
+        log.warning("Flame returned an unexpected workspace link: %r", link[:200])
+        raise FlameError(502, "Flame returned an unexpected workspace link, so it was not opened.")
+    return url
+
+
+async def send_to_flame(base_url: str, payload: dict, allowed_hosts: set[str] | None = None) -> dict:
+    """POST the lists to Flame; returns a FlameResponse dict. Raises FlameError(502) on any failure.
+
+    `allowed_hosts`: hosts the returned workspace link may point to (default: the host of base_url).
+    """
     base = base_url.rstrip("/")
     endpoint = base + "/api/legacy"
     headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
@@ -147,7 +168,7 @@ async def send_to_flame(base_url: str, payload: dict) -> dict:
             lists.append(entry)
     return {
         # Flame returns a relative link when its public URL is not configured.
-        "url": urljoin(base + "/", data["url"]),
+        "url": workspace_link(base, data["url"], allowed_hosts),
         "workspace": str(data.get("workspace") or ""),
         "lists": lists,
     }

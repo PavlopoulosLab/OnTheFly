@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type DragEvent } from 'react'
-import type { AppConfig } from '../types'
-import { EXAMPLES, type ExampleFile } from './examples'
+import type { AppConfig, ExampleFile } from '../types'
+import ExamplesMenu from './ExamplesMenu'
 import type { RejectedFile } from './files'
 
 interface UploadPanelProps {
@@ -9,17 +9,31 @@ interface UploadPanelProps {
   count: number
   /** Validates and starts uploading; returns the files that were refused. */
   onFiles: (files: File[]) => RejectedFile[]
-  onExample: (example: ExampleFile) => Promise<void>
+  /** Bundled examples (GET /api/examples); null while loading. */
+  examples: ExampleFile[] | null
+  examplesError: string | null
+  onRetryExamples: () => void
+  /** Opens an example as a new document; returns why it was refused, or null. */
+  onExample: (file: string) => string | null
+  /** Example files being converted right now. */
+  loadingExamples: ReadonlySet<string>
 }
 
-/** Drag & drop area with a file picker, client-side validation messages and "Try an example". */
-export default function UploadPanel({ config, count, onFiles, onExample }: UploadPanelProps) {
+/** Drag & drop area with a file picker, client-side validation messages and the Examples menu. */
+export default function UploadPanel({
+  config,
+  count,
+  onFiles,
+  examples,
+  examplesError,
+  onRetryExamples,
+  onExample,
+  loadingExamples,
+}: UploadPanelProps) {
   const inputRef = useRef<HTMLInputElement>(null)
   const hintId = useId()
   const [dragging, setDragging] = useState(false)
   const [rejected, setRejected] = useState<RejectedFile[]>([])
-  const [exampleError, setExampleError] = useState<string | null>(null)
-  const [loadingExample, setLoadingExample] = useState<string | null>(null)
 
   const disabled = !config
   const full = !!config && count >= config.maxFiles
@@ -34,20 +48,6 @@ export default function UploadPanel({ config, count, onFiles, onExample }: Uploa
     setDragging(false)
     if (!disabled) take(Array.from(e.dataTransfer.files))
   }
-
-  const tryExample = async (ex: ExampleFile) => {
-    setExampleError(null)
-    setLoadingExample(ex.file)
-    try {
-      await onExample(ex)
-    } catch (err) {
-      setExampleError(err instanceof Error ? err.message : String(err))
-    } finally {
-      setLoadingExample(null)
-    }
-  }
-
-  const examples = EXAMPLES.filter((ex) => !ex.needs || config?.converters[ex.needs])
 
   return (
     <div className="upload">
@@ -89,8 +89,9 @@ export default function UploadPanel({ config, count, onFiles, onExample }: Uploa
         <p id={hintId} className="hint">
           {config ? (
             <>
-              PDF, Word, Excel, OpenOffice, RTF, text, CSV/TSV, XML, images and PostScript. Up to {config.maxFiles}{' '}
-              documents, {config.maxFileMB} MB each. <a href="#/help">Details</a>
+              PDF, Word, Excel, OpenOffice/LibreOffice, RTF, text, CSV/TSV, XML, images and PostScript. Up to{' '}
+              {config.maxFiles} documents, {config.maxFileMB} MB each; every file opens in its own tab.{' '}
+              <a href="#/help">Details</a>
             </>
           ) : (
             'Connecting to the server…'
@@ -124,31 +125,14 @@ export default function UploadPanel({ config, count, onFiles, onExample }: Uploa
         </div>
       )}
 
-      <div className="examples">
-        <span className="examples-label" id={`${hintId}-ex`}>
-          Try an example:
-        </span>
-        <ul aria-labelledby={`${hintId}-ex`}>
-          {examples.map((ex) => (
-            <li key={ex.file}>
-              <button
-                type="button"
-                className="chip"
-                title={ex.description}
-                onClick={() => tryExample(ex)}
-                disabled={disabled || full || loadingExample !== null}
-              >
-                {loadingExample === ex.file ? 'Loading…' : ex.label}
-              </button>
-            </li>
-          ))}
-        </ul>
-        {exampleError && (
-          <p className="notice notice-error" role="alert">
-            {exampleError}
-          </p>
-        )}
-      </div>
+      <ExamplesMenu
+        examples={examples}
+        error={examplesError}
+        onRetry={onRetryExamples}
+        onOpen={onExample}
+        loading={loadingExamples}
+        disabled={disabled || full}
+      />
     </div>
   )
 }

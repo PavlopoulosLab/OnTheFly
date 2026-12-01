@@ -10,11 +10,17 @@ import pytest
 
 from onthefly.config import USER_AGENT
 from onthefly.tagger import (
+    PAGE_SEPARATOR,
+    Chunk,
+    Segment,
     TaggerClient,
     TaggerError,
     entity_types_for,
+    locate,
+    pack_chunks,
     parse_entity,
     parse_gethtml,
+    sanitize,
     split_chunks,
     utf16_converter,
 )
@@ -220,7 +226,145 @@ def test_annotate_partial_failure_warns():
 
     with mock_http() as mock:
         mock.post(f"{TAGGER}/GetHTML").mock(side_effect=handler)
-        result = asyncio.run(client().annotate(9606, ["protein"], ["TP53", "fail p53"]))
+        # chunk_chars=10: the two pages are too long to be packed into one request.
+        result = asyncio.run(client(chunk_chars=10).annotate(9606, ["protein"], ["TP53", "fail p53"]))
     assert len(result["pages"][0]["matches"]) == 1
     assert result["pages"][1]["matches"] == []
     assert result["warnings"] == ["Page 2 could not be annotated: the tagger returned HTTP 403."]
+
+
+# ---- packing, sanitizing, rate limits, deadline (review fixes) ----------------------------------------
+
+
+def test_split_chunks_prefers_blank_lines_and_sentence_ends():
+    text = "Alpha beta. Gamma delta epsilon\nzeta eta.\n\nTheta iota kappa lambda mu nu xi omicron pi"
+    first = split_chunks(text, limit=60)[0][1]
+    assert first.endswith(".\n\n")
+    text = "word word word word word. more\nwords here and more things"
+    assert split_chunks(text, limit=40)[0][1] == "word word word word word. "
+
+
+def test_pack_chunks_packs_short_pages_and_maps_offsets_back():
+    pages = ["TP53 here", "", "  ", "and p53 there", "x" * 30]
+    chunks = pack_chunks(pages, limit=40)
+    assert [c.text for c in chunks] == ["TP53 here" + PAGE_SEPARATOR + "and p53 there", "x" * 30]
+    assert [(s.page, s.page_offset, s.offset, s.length) for s in chunks[0].segments] == [(0, 0, 0, 9), (3, 0, 14, 13)]
+    text = chunks[0].text
+    p53 = text.index("p53")
+    assert locate(chunks[0], p53, p53 + 3) == (3, 4, 7)
+    assert locate(chunks[0], 0, 4) == (0, 0, 4)
+    # A match running over the separator (from one page into the next) is dropped.
+    assert locate(chunks[0], 5, 16) is None
+
+
+def test_locate_with_split_page():
+    chunk = Chunk("abc", [Segment(page=2, page_offset=100, offset=0, length=3)])
+    assert locate(chunk, 1, 3) == (2, 101, 103)
+
+
+def test_short_pages_share_one_request():
+    pages = [f"Page {i}: TP53 and aspirin." for i in range(30)]
+    with mock_http() as mock:
+        route = mock.post(f"{TAGGER}/GetHTML").mock(side_effect=fake_tagger_handler)
+        result = asyncio.run(client().annotate(9606, ["protein", "chemical"], pages))
+    assert route.call_count == 1
+    for page, annotation in zip(pages, result["pages"]):
+        assert [page[m["start"] : m["end"]] for m in annotation["matches"]] == ["TP53", "aspirin"]
+    assert result["warnings"] == []
+
+
+def test_sanitize_is_length_preserving():
+    text = "a\ud800b\x00c\udfffd🧬"
+    clean = sanitize(text)
+    assert clean == "a\ufffdb c\ufffdd🧬" and len(clean) == len(text)
+    clean.encode("utf-8")  # no lone surrogates left
+
+
+def test_lone_surrogates_and_nul_do_not_break_annotation():
+    page = "\ud83e TP53\x00p53 \ud800"
+    with mock_http() as mock:
+        mock.post(f"{TAGGER}/GetHTML").mock(side_effect=fake_tagger_handler)
+        result = asyncio.run(client().annotate(9606, ["protein"], [page]))
+    matches = result["pages"][0]["matches"]
+    assert [page[m["start"] : m["end"]] for m in matches] == ["TP53", "p53"]
+
+
+def test_rate_limited_403_is_retried():
+    responses = [httpx.Response(403, text="Forbidden"), httpx.Response(429), httpx.Response(200, text=fake_gethtml("TP53"))]
+    with mock_http() as mock:
+        route = mock.post(f"{TAGGER}/GetHTML").mock(side_effect=responses)
+        result = asyncio.run(client().annotate(9606, ["protein"], ["TP53"]))
+    assert route.call_count == 3
+    assert result["pages"][0]["matches"] == [{"start": 0, "end": 4, "key": P53_KEY}]
+
+
+def test_rate_limit_backoff_is_longer_and_jittered():
+    tagger = TaggerClient(TAGGER, backoff_s=1.0)
+    plain = [tagger._delay(1, 503, None) for _ in range(20)]
+    limited = [tagger._delay(1, 403, None) for _ in range(20)]
+    assert all(1.0 <= d <= 2.0 for d in plain) and len(set(plain)) > 1
+    assert all(5.0 <= d <= 10.0 for d in limited)
+    assert all(20.0 <= tagger._delay(3, 429, None) <= 25.0 for _ in range(5))
+
+
+def test_deadline_returns_partial_results():
+    async def handler(request: httpx.Request) -> httpx.Response:
+        form = dict(httpx.QueryParams(request.content.decode()))
+        if "slow" in form["document"]:
+            await asyncio.sleep(5)
+        return httpx.Response(200, text=fake_gethtml(form["document"]))
+
+    tagger = client(chunk_chars=12, deadline_s=0.5)
+    with mock_http() as mock:
+        mock.post(f"{TAGGER}/GetHTML").mock(side_effect=handler)
+        started = asyncio.run(_timed(tagger.annotate(9606, ["protein"], ["TP53 fast", "slow p53", "slow TP53"])))
+    elapsed, result = started
+    assert elapsed < 3
+    assert result["pages"][0]["matches"] == [{"start": 0, "end": 4, "key": P53_KEY}]
+    assert result["pages"][1]["matches"] == [] and result["pages"][2]["matches"] == []
+    assert result["warnings"] == ["Pages 2-3 could not be annotated: the tagger did not finish in time."]
+
+
+def test_deadline_with_nothing_done_raises():
+    async def handler(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(5)
+        return httpx.Response(200, text="")
+
+    with mock_http(assert_all_called=False) as mock:
+        mock.post(f"{TAGGER}/GetHTML").mock(side_effect=handler)
+        with pytest.raises(TaggerError, match="did not finish in time"):
+            asyncio.run(client(deadline_s=0.3).annotate(9606, ["protein"], ["TP53"]))
+
+
+def test_concurrency_is_limited_across_requests():
+    in_flight = 0
+    peak = 0
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal in_flight, peak
+        in_flight += 1
+        peak = max(peak, in_flight)
+        await asyncio.sleep(0.02)
+        in_flight -= 1
+        form = dict(httpx.QueryParams(request.content.decode()))
+        return httpx.Response(200, text=fake_gethtml(form["document"]))
+
+    async def two_users() -> list[dict]:
+        # Two clients (as two app instances would have) still share the process-wide limit.
+        a, b = client(chunk_chars=10), client(chunk_chars=10)
+        pages = [f"TP53 {i:04d}" for i in range(12)]
+        return await asyncio.gather(a.annotate(9606, ["protein"], pages), b.annotate(9606, ["protein"], pages[::-1]))
+
+    with mock_http() as mock:
+        route = mock.post(f"{TAGGER}/GetHTML").mock(side_effect=handler)
+        results = asyncio.run(two_users())
+    assert route.call_count == 24
+    assert 1 < peak <= 3
+    assert all(len(p["matches"]) == 1 for r in results for p in r["pages"])
+
+
+async def _timed(coro):
+    loop = asyncio.get_running_loop()
+    start = loop.time()
+    result = await coro
+    return loop.time() - start, result

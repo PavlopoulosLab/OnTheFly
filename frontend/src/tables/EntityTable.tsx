@@ -1,9 +1,13 @@
-// Sortable, filterable table of the entities found in one document (or all documents), with selection.
+// Sortable, searchable table of the entities found in one document, one worksheet or all documents, with
+// selection. Tabs: "All" plus one per category group with matches; every tab is the same table restricted
+// to that group, and Select all / Select none / CSV act on the rows visible in the current tab.
 
-import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { CATEGORIES, CATEGORY_BY_KEY, categoryOf, isGene } from '../categories'
+import type { KeyboardEvent } from 'react'
+import { memo, useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { CATEGORY_BY_KEY, categoryOf, isGene } from '../categories'
 import { displayId, linksFor } from '../links'
-import type { CategoryKey, EntityRef, LoadedDocument, ProteinInfo, RefKey, SelectionProps } from '../types'
+import { targetName } from '../sections'
+import type { CategoryKey, DocumentSection, EntityRef, LoadedDocument, ProteinInfo, RefKey, SelectionProps } from '../types'
 import { parseRefKey, refKey } from '../types'
 import type { Mention } from './grouping'
 import { groupEntities } from './grouping'
@@ -19,12 +23,16 @@ import {
   shownCandidates,
   sortRows,
 } from './rows'
+import type { TabId } from './tabs'
+import { csvFileName, tabCategories, tabSlug, tabsFor } from './tabs'
 import './tables.css'
 
 export interface EntityTableProps extends SelectionProps {
   docs: LoadedDocument[]
   /** null = all documents (adds a Documents column). */
   scopeDocId: string | null
+  /** One worksheet of the scoped document; null = the whole document. Ignored when scopeDocId is null. */
+  scopeSection: DocumentSection | null
   proteinInfo: Record<string, ProteinInfo>
   onFocusMention: (m: Mention) => void
 }
@@ -45,13 +53,43 @@ function useLatest<T>(value: T) {
   return ref
 }
 
-export default function EntityTable({ docs, scopeDocId, proteinInfo, onFocusMention, selected, onSelect }: EntityTableProps) {
-  const groups = useMemo(() => groupEntities(docs, scopeDocId), [docs, scopeDocId])
-  const rows = useMemo(() => buildRows(groups, docs, proteinInfo), [groups, docs, proteinInfo])
+export default function EntityTable({
+  docs,
+  scopeDocId,
+  scopeSection,
+  proteinInfo,
+  onFocusMention,
+  selected,
+  onSelect,
+}: EntityTableProps) {
   const showDocs = scopeDocId === null
+  // A sheet only makes sense within one document. Keyed on its fields so a re-created but equal object does
+  // not regroup everything.
+  const sheetName = showDocs ? undefined : scopeSection?.name
+  const sheetFirst = showDocs ? undefined : scopeSection?.firstPage
+  const sheetLast = showDocs ? undefined : scopeSection?.lastPage
+  const sheet = useMemo<DocumentSection | null>(
+    () => (sheetName === undefined ? null : { name: sheetName, firstPage: sheetFirst!, lastPage: sheetLast! }),
+    [sheetName, sheetFirst, sheetLast],
+  )
+  /** Identifies the scope (document / sheet / all) for the remembered tab. */
+  const scopeKey = `${scopeDocId ?? '*'}|${sheet ? `${sheet.firstPage}-${sheet.lastPage}` : '*'}`
 
-  // --- filters and sort ---------------------------------------------------
-  const [hidden, setHidden] = useState<ReadonlySet<CategoryKey>>(() => new Set())
+  const groups = useMemo(() => groupEntities(docs, scopeDocId, sheet), [docs, scopeDocId, sheet])
+  const rows = useMemo(() => buildRows(groups, docs, proteinInfo), [groups, docs, proteinInfo])
+  const scopeDoc = showDocs ? undefined : docs.find((d) => d.info.id === scopeDocId)
+
+  // --- tabs (remembered per scope) ---------------------------------------
+  const tabs = useMemo(() => tabsFor(rows), [rows])
+  const [tabByScope, setTabByScope] = useState<ReadonlyMap<string, TabId>>(() => new Map())
+  const remembered = tabByScope.get(scopeKey) ?? 'all'
+  // A remembered tab whose group has no matches in this scope (any more) falls back to All.
+  const activeTab: TabId = tabs.some((t) => t.id === remembered) ? remembered : 'all'
+  const activeTabInfo = tabs.find((t) => t.id === activeTab)!
+  const shown = tabCategories(activeTab)
+  const selectTab = useCallback((id: TabId) => setTabByScope((m) => new Map(m).set(scopeKey, id)), [scopeKey])
+
+  // --- search and sort ----------------------------------------------------
   const [query, setQuery] = useState('')
   const deferredQuery = useDeferredValue(query)
   const [sort, setSort] = useState<SortState>(DEFAULT_SORT)
@@ -61,26 +99,18 @@ export default function EntityTable({ docs, scopeDocId, proteinInfo, onFocusMent
   // Which mention of each group was focused last (index into group.mentions).
   const [cursors, setCursors] = useState<ReadonlyMap<string, number>>(() => new Map())
 
-  const categoryCounts = useMemo(() => {
-    const counts = new Map<CategoryKey, number>()
-    for (const r of rows) for (const c of r.group.categories) counts.set(c, (counts.get(c) ?? 0) + 1)
-    return counts
-  }, [rows])
-  const presentCategories = useMemo(() => CATEGORIES.filter((c) => categoryCounts.has(c.key)), [categoryCounts])
-  const shown = useMemo<ReadonlySet<CategoryKey>>(
-    () => new Set(CATEGORIES.map((c) => c.key).filter((k) => !hidden.has(k))),
-    [hidden],
-  )
-
   const visible = useMemo(() => sortRows(filterRows(rows, shown, deferredQuery), sort), [rows, shown, deferredQuery, sort])
 
   // Show the first page again whenever the filtered set changes.
-  useEffect(() => setLimit(PAGE_SIZE), [shown, deferredQuery, scopeDocId])
+  useEffect(() => setLimit(PAGE_SIZE), [activeTab, deferredQuery, scopeKey])
+  // Mention cursors index into the scope's mentions; start over in another scope.
+  useEffect(() => setCursors(new Map()), [scopeKey])
 
   // --- selection ------------------------------------------------------------
   const targetKeys = useMemo(() => selectAllKeys(visible, shown, includeAmbiguous), [visible, shown, includeAmbiguous])
   const clearableKeys = useMemo(() => allSelectableKeys(visible, shown), [visible, shown])
   const targetSelected = useMemo(() => targetKeys.filter((k) => selected.has(k)).length, [targetKeys, selected])
+  const hereSelected = useMemo(() => clearableKeys.filter((k) => selected.has(k)).length, [clearableKeys, selected])
   const headerState: 'all' | 'some' | 'none' =
     targetKeys.length > 0 && targetSelected === targetKeys.length ? 'all' : targetSelected > 0 ? 'some' : 'none'
   const geneCount = useMemo(() => [...selected].filter((k) => isGene(parseRefKey(k))).length, [selected])
@@ -105,7 +135,7 @@ export default function EntityTable({ docs, scopeDocId, proteinInfo, onFocusMent
       const { mentions } = row.group
       if (!mentions.length) return
       const prev = latest.current.cursors.get(row.group.id)
-      const index = prev === undefined ? 0 : (prev + 1) % mentions.length
+      const index = prev === undefined || prev >= mentions.length ? 0 : (prev + 1) % mentions.length
       setCursors((c) => new Map(c).set(row.group.id, index))
       latest.current.onFocusMention(mentions[index])
     },
@@ -115,24 +145,46 @@ export default function EntityTable({ docs, scopeDocId, proteinInfo, onFocusMent
   const onSort = (key: SortKey) =>
     setSort((s) => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: NUMERIC.has(key) ? 'desc' : 'asc' }))
 
-  const toggleCategory = (key: CategoryKey) =>
-    setHidden((prev) => {
-      const next = new Set(prev)
-      if (!next.delete(key)) next.add(key)
-      return next
-    })
+  const scopeName = showDocs ? 'all documents' : scopeDoc ? targetName(scopeDoc.info, sheet) : 'document'
 
   const downloadCsv = () => {
     const csv = rowsToCsv(visible, { includeDocuments: showDocs, proteinInfo, shown })
-    const scopeName = showDocs ? 'all-documents' : docs.find((d) => d.info.id === scopeDocId)?.info.name ?? 'document'
     const url = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }))
     const a = document.createElement('a')
     a.href = url
-    a.download = `onthefly-entities-${scopeName.replace(/[^\w.-]+/g, '_')}.csv`
+    a.download = csvFileName(scopeName, activeTab)
     document.body.appendChild(a)
     a.click()
     a.remove()
     setTimeout(() => URL.revokeObjectURL(url), 0)
+  }
+
+  // --- tab bar keyboard navigation (WAI-ARIA tabs, automatic activation) ------
+  const idBase = useId()
+  const tabId = (t: TabId) => `${idBase}tab-${tabSlug(t)}`
+  const panelId = `${idBase}panel`
+  const tabList = useRef<HTMLDivElement>(null)
+  const onTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    let next: number
+    switch (e.key) {
+      case 'ArrowRight':
+        next = (index + 1) % tabs.length
+        break
+      case 'ArrowLeft':
+        next = (index - 1 + tabs.length) % tabs.length
+        break
+      case 'Home':
+        next = 0
+        break
+      case 'End':
+        next = tabs.length - 1
+        break
+      default:
+        return
+    }
+    e.preventDefault()
+    selectTab(tabs[next].id)
+    tabList.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus()
   }
 
   // --- empty states ---------------------------------------------------------
@@ -149,7 +201,7 @@ export default function EntityTable({ docs, scopeDocId, proteinInfo, onFocusMent
   if (rows.length === 0) {
     return (
       <div className="et-empty" role="status">
-        <p>No entities were found{showDocs ? ' in the annotated documents' : ' in this document'}.</p>
+        <p>No entities were found {showDocs ? 'in the annotated documents' : sheet ? 'in this sheet' : 'in this document'}.</p>
         <p className="et-muted">Try other entity categories or another organism in the annotation options.</p>
       </div>
     )
@@ -157,148 +209,184 @@ export default function EntityTable({ docs, scopeDocId, proteinInfo, onFocusMent
 
   const shownRows = visible.slice(0, limit)
   const colCount = showDocs ? 7 : 6
+  const tabLabel = activeTab === 'all' ? 'all categories' : activeTab
+  const otherSelected = selected.size - hereSelected
 
   return (
     <div className="et">
-      <div className="et-chips" role="group" aria-label="Filter by category">
-        {presentCategories.map((c) => (
+      <div className="et-tabs" role="tablist" aria-label="Entity categories" ref={tabList}>
+        {tabs.map((t, i) => {
+          const active = t.id === activeTab
+          return (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              id={tabId(t.id)}
+              className="et-tab"
+              aria-selected={active}
+              aria-controls={panelId}
+              tabIndex={active ? 0 : -1}
+              onClick={() => selectTab(t.id)}
+              onKeyDown={(e) => onTabKeyDown(e, i)}
+            >
+              {t.color && <span className="et-swatch" style={{ background: t.color }} aria-hidden="true" />}
+              {t.label} <span className="et-tab-count">({t.count})</span>
+            </button>
+          )
+        })}
+      </div>
+
+      <div className="et-panel" role="tabpanel" id={panelId} aria-labelledby={tabId(activeTab)}>
+        <div className="et-toolbar">
+          <input
+            type="search"
+            className="et-search"
+            placeholder="Search names, identifiers, matched text…"
+            aria-label="Search entities"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
           <button
-            key={c.key}
             type="button"
-            className="et-chip"
-            aria-pressed={!hidden.has(c.key)}
-            onClick={() => toggleCategory(c.key)}
-            title={hidden.has(c.key) ? `Show ${c.label}` : `Hide ${c.label}`}
+            onClick={() => targetKeys.length && onSelect(targetKeys, true)}
+            disabled={targetKeys.length === 0}
+            title="Select the entities shown in this tab"
           >
-            <span className="et-swatch" style={{ background: c.color }} aria-hidden="true" />
-            {c.label}
-            <span className="et-chip-count">{categoryCounts.get(c.key)}</span>
+            Select all
           </button>
-        ))}
-        {hidden.size > 0 && (
-          <button type="button" className="et-link-button" onClick={() => setHidden(new Set())}>
-            Show all
+          <button
+            type="button"
+            onClick={() => clearableKeys.length && onSelect(clearableKeys, false)}
+            disabled={hereSelected === 0}
+            title="Deselect the entities shown in this tab; selections elsewhere are kept"
+          >
+            Select none
           </button>
+          <button
+            type="button"
+            className="et-clear-all"
+            onClick={() => selected.size && onSelect([...selected], false)}
+            disabled={selected.size === 0}
+            title="Deselect everything, in every tab, sheet and document"
+          >
+            Clear whole selection
+          </button>
+          <label className="et-check-label">
+            <input type="checkbox" checked={includeAmbiguous} onChange={(e) => setIncludeAmbiguous(e.target.checked)} />
+            Include ambiguous candidates in Select all
+          </label>
+          <button
+            type="button"
+            className="et-csv"
+            onClick={downloadCsv}
+            disabled={visible.length === 0}
+            title={`Download the rows shown in this tab (${tabLabel}) as CSV`}
+          >
+            Download CSV
+          </button>
+        </div>
+
+        <p className="et-status" aria-live="polite">
+          <span title="Entities selected among the rows shown in this tab">
+            <strong>{hereSelected}</strong> selected here
+          </span>
+          {' · '}
+          <span
+            title={
+              otherSelected > 0
+                ? `${otherSelected} of them are not shown here (other tabs, sheets or documents, or hidden by the search)`
+                : undefined
+            }
+          >
+            <strong>{selected.size}</strong> selected in total ({geneCount} {geneCount === 1 ? 'gene' : 'genes'})
+          </span>
+          <span className="et-muted">
+            {' · '}
+            {visible.length === activeTabInfo.count
+              ? `${activeTabInfo.count} ${activeTabInfo.count === 1 ? 'entity' : 'entities'}`
+              : `${visible.length} of ${activeTabInfo.count} entities shown`}
+          </span>
+        </p>
+
+        <div className="et-scroll">
+          <table className="et-table">
+            <caption className="et-sr-only">
+              Entities ({tabLabel}) found in {showDocs ? 'all documents' : scopeName}. Column headers sort the table.
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col" className="et-col-check">
+                  <input
+                    ref={headerBox}
+                    type="checkbox"
+                    aria-label={headerState === 'all' ? 'Deselect all shown entities' : 'Select all shown entities'}
+                    checked={headerState === 'all'}
+                    disabled={targetKeys.length === 0}
+                    onChange={() => onSelect(targetKeys, headerState !== 'all')}
+                  />
+                </th>
+                <SortHeader k="name" label="Name" sort={sort} onSort={onSort} />
+                <SortHeader k="category" label="Category" sort={sort} onSort={onSort} />
+                <SortHeader k="identifier" label="Identifier" sort={sort} onSort={onSort} />
+                <SortHeader k="matched" label="Matched text" sort={sort} onSort={onSort} />
+                <SortHeader k="mentions" label="Mentions" sort={sort} onSort={onSort} numeric />
+                {showDocs && <SortHeader k="documents" label="Documents" sort={sort} onSort={onSort} numeric />}
+              </tr>
+            </thead>
+            <tbody>
+              {shownRows.length === 0 && (
+                <tr>
+                  <td colSpan={colCount} className="et-no-match">
+                    No entities in this tab match the search.{' '}
+                    <button type="button" className="et-link-button" onClick={() => setQuery('')}>
+                      Clear search
+                    </button>
+                  </td>
+                </tr>
+              )}
+              {shownRows.map((row) =>
+                row.group.ambiguous ? (
+                  <AmbiguousRows
+                    key={row.group.id}
+                    row={row}
+                    shown={shown}
+                    selectedKeys={selectedSignature(row, selected)}
+                    expanded={expanded.has(row.group.id)}
+                    cursor={cursors.get(row.group.id)}
+                    showDocs={showDocs}
+                    proteinInfo={proteinInfo}
+                    onToggleKey={toggleKey}
+                    onToggleExpanded={toggleExpanded}
+                    onFocusNext={focusNext}
+                  />
+                ) : (
+                  <EntityRowView
+                    key={row.group.id}
+                    row={row}
+                    checked={selected.has(row.group.id)}
+                    cursor={cursors.get(row.group.id)}
+                    showDocs={showDocs}
+                    proteinInfo={proteinInfo}
+                    onToggleKey={toggleKey}
+                    onFocusNext={focusNext}
+                  />
+                ),
+              )}
+            </tbody>
+          </table>
+        </div>
+        {visible.length > limit && (
+          <div className="et-more">
+            <button type="button" onClick={() => setLimit((l) => l + PAGE_SIZE * 4)}>
+              Show {Math.min(PAGE_SIZE * 4, visible.length - limit)} more
+            </button>
+            <span className="et-muted">
+              {limit} of {visible.length} rows shown
+            </span>
+          </div>
         )}
       </div>
-
-      <div className="et-toolbar">
-        <input
-          type="search"
-          className="et-search"
-          placeholder="Search names, identifiers, matched text…"
-          aria-label="Search entities"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        <button type="button" onClick={() => targetKeys.length && onSelect(targetKeys, true)} disabled={targetKeys.length === 0}>
-          Select all
-        </button>
-        <button type="button" onClick={() => clearableKeys.length && onSelect(clearableKeys, false)} disabled={clearableKeys.length === 0}>
-          Select none
-        </button>
-        <label className="et-check-label">
-          <input type="checkbox" checked={includeAmbiguous} onChange={(e) => setIncludeAmbiguous(e.target.checked)} />
-          Include ambiguous candidates in Select all
-        </label>
-        <button type="button" className="et-csv" onClick={downloadCsv} disabled={visible.length === 0}>
-          Download CSV
-        </button>
-      </div>
-
-      <p className="et-status" aria-live="polite">
-        <strong>{selected.size}</strong> selected
-        {selected.size > 0 && <> ({geneCount} {geneCount === 1 ? 'gene/protein' : 'genes/proteins'})</>}
-        <span className="et-muted">
-          {' · '}
-          {visible.length === rows.length ? `${rows.length} entities` : `${visible.length} of ${rows.length} entities shown`}
-        </span>
-      </p>
-
-      <div className="et-scroll">
-        <table className="et-table">
-          <caption className="et-sr-only">
-            Entities found {showDocs ? 'in all documents' : 'in the current document'}. Column headers sort the table.
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col" className="et-col-check">
-                <input
-                  ref={headerBox}
-                  type="checkbox"
-                  aria-label={headerState === 'all' ? 'Deselect all shown entities' : 'Select all shown entities'}
-                  checked={headerState === 'all'}
-                  disabled={targetKeys.length === 0}
-                  onChange={() => onSelect(targetKeys, headerState !== 'all')}
-                />
-              </th>
-              <SortHeader k="name" label="Name" sort={sort} onSort={onSort} />
-              <SortHeader k="category" label="Category" sort={sort} onSort={onSort} />
-              <SortHeader k="identifier" label="Identifier" sort={sort} onSort={onSort} />
-              <SortHeader k="matched" label="Matched text" sort={sort} onSort={onSort} />
-              <SortHeader k="mentions" label="Mentions" sort={sort} onSort={onSort} numeric />
-              {showDocs && <SortHeader k="documents" label="Documents" sort={sort} onSort={onSort} numeric />}
-            </tr>
-          </thead>
-          <tbody>
-            {shownRows.length === 0 && (
-              <tr>
-                <td colSpan={colCount} className="et-no-match">
-                  No entities match the current filters.{' '}
-                  <button
-                    type="button"
-                    className="et-link-button"
-                    onClick={() => {
-                      setQuery('')
-                      setHidden(new Set())
-                    }}
-                  >
-                    Clear filters
-                  </button>
-                </td>
-              </tr>
-            )}
-            {shownRows.map((row) =>
-              row.group.ambiguous ? (
-                <AmbiguousRows
-                  key={row.group.id}
-                  row={row}
-                  shown={shown}
-                  selectedKeys={selectedSignature(row, selected)}
-                  expanded={expanded.has(row.group.id)}
-                  cursor={cursors.get(row.group.id)}
-                  showDocs={showDocs}
-                  proteinInfo={proteinInfo}
-                  onToggleKey={toggleKey}
-                  onToggleExpanded={toggleExpanded}
-                  onFocusNext={focusNext}
-                />
-              ) : (
-                <EntityRowView
-                  key={row.group.id}
-                  row={row}
-                  checked={selected.has(row.group.id)}
-                  cursor={cursors.get(row.group.id)}
-                  showDocs={showDocs}
-                  proteinInfo={proteinInfo}
-                  onToggleKey={toggleKey}
-                  onFocusNext={focusNext}
-                />
-              ),
-            )}
-          </tbody>
-        </table>
-      </div>
-      {visible.length > limit && (
-        <div className="et-more">
-          <button type="button" onClick={() => setLimit((l) => l + PAGE_SIZE * 4)}>
-            Show {Math.min(PAGE_SIZE * 4, visible.length - limit)} more
-          </button>
-          <span className="et-muted">
-            {limit} of {visible.length} rows shown
-          </span>
-        </div>
-      )}
     </div>
   )
 }
@@ -406,7 +494,7 @@ function DocumentsCell({ row }: { row: EntityRow }) {
   return (
     <ul className="et-docs">
       {row.docCounts.map((d) => (
-        <li key={d.docId}>
+        <li key={d.section ? `${d.docId}|${d.section.firstPage}` : d.docId}>
           {d.name} <span className="et-times">({d.count})</span>
         </li>
       ))}
@@ -566,6 +654,15 @@ const AmbiguousRows = memo(function AmbiguousRows({
             </tr>
           )
         })}
+      {expanded && candidates.length < n && (
+        <tr className="et-candidate et-candidate-more">
+          <td className="et-col-check" />
+          <td colSpan={showDocs ? 6 : 5} className="et-muted">
+            {n - candidates.length === 1 ? '1 more candidate is' : `${n - candidates.length} more candidates are`} in other
+            categories; the All tab lists every candidate.
+          </td>
+        </tr>
+      )}
     </>
   )
 })

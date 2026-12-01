@@ -5,22 +5,28 @@ from __future__ import annotations
 import io
 import re
 import struct
+import time
 import zlib
 from pathlib import Path
 
 import pytest
 from pypdf import PdfReader, PdfWriter
 
+from onthefly import convert as convert_module
+from onthefly import render
+from onthefly.config import Converters
 from onthefly.convert import (
     ConversionError,
     check_content,
     convert,
     decode_text,
     image_dpi,
+    inspect_pdf,
     pretty_xml,
 )
 
 from .conftest import EXAMPLES, NO_CONVERTERS
+from .workbooks import compressed_text_pdf
 
 
 def pdf_text(path: Path) -> str:
@@ -226,8 +232,6 @@ def test_empty_file_is_rejected(tmp_path):
         ("msword_example.docx", "LibreOffice"),
         ("openoffice_example.odt", "LibreOffice"),
         ("rtf_example.rtf", "LibreOffice"),
-        ("excel_multi_sheet.xlsx", "LibreOffice"),
-        ("openoffice_single_sheet.ods", "LibreOffice"),
         ("image_file_1.jpg", "OCR"),
         ("image_file_3.png", "OCR"),
     ],
@@ -288,3 +292,137 @@ def test_image_dpi_readers(tmp_path):
         path.write_bytes(data)
         got = image_dpi(path)
         assert (got is None) if expected is None else round(got) == expected, name
+
+
+# ---- resource limits (review fixes) -----------------------------------------------------------------
+
+
+def test_form_feed_runs_are_collapsed(tmp_path):
+    result = run_convert(tmp_path, "ff.txt", b"\f\fpage one TP53\f\f \n\f\fpage two BRCA1\f\f\f")
+    pages = PdfReader(str(result.pdf_path)).pages
+    assert len(pages) == 2
+    assert "TP53" in pages[0].extract_text() and "BRCA1" in pages[1].extract_text()
+
+
+def test_many_form_feeds_do_not_explode(tmp_path):
+    result = run_convert(tmp_path, "ff.txt", b"TP53" + b"\f" * 500_000 + b"BRCA1")
+    assert len(PdfReader(str(result.pdf_path)).pages) == 2
+
+
+def test_text_page_cap(tmp_path, monkeypatch):
+    monkeypatch.setattr(render, "MAX_RENDER_PAGES", 3)
+    result = run_convert(tmp_path, "many.txt", "\f".join(f"page {i} TP53" for i in range(10)).encode())
+    assert len(PdfReader(str(result.pdf_path)).pages) == 3
+    assert result.warnings == ["The document is very long; only the first 3 pages are shown and annotated."]
+    # Newlines alone cannot get around the cap either.
+    result = run_convert(tmp_path, "lines.txt", b"TP53" + b"\n" * 100_000 + b"BRCA1")
+    assert len(PdfReader(str(result.pdf_path)).pages) <= 4
+    assert result.warnings == ["The document is very long; only the first 3 pages are shown and annotated."]
+
+
+def test_table_page_cap(tmp_path, monkeypatch):
+    monkeypatch.setattr(render, "MAX_RENDER_PAGES", 4)
+    rows = "\n".join(f'gene{i},"{"long text " * 60}"' for i in range(3000))
+    result = run_convert(tmp_path, "big.csv", ("name,description\n" + rows).encode())
+    assert len(PdfReader(str(result.pdf_path)).pages) <= 5
+    assert len(result.warnings) == 1 and "too long to show in full" in result.warnings[0]
+
+
+def test_csv_columns_are_capped(tmp_path):
+    header = ",".join(f"col{i}" for i in range(300))
+    row = ",".join(f"g{i}" for i in range(300))
+    result = run_convert(tmp_path, "wide.csv", f"{header}\n{row}\n{row}\n".encode())
+    assert result.warnings == ["The table has 300 columns; only the first 200 are shown and annotated."]
+    found = words(pdf_text(result.pdf_path))
+    assert {"col0", "col199", "g199"} <= found and "col200" not in found
+
+
+def test_huge_column_count_cannot_bypass_the_cell_cap():
+    rows = [[f"c{i}" for i in range(100_000)] for _ in range(3)]
+    warnings: list[str] = []
+    capped = render.cap_table(rows, warnings)
+    assert len(capped[0]) == render.MAX_TABLE_COLUMNS
+    assert sum(len(r) for r in capped) <= render.MAX_TABLE_CELLS
+
+
+def test_large_xml_is_not_pretty_printed(tmp_path, monkeypatch):
+    monkeypatch.setattr(render, "MAX_PRETTY_XML_CHARS", 100)
+    xml = "<genes>" + "".join(f"<g>TP53 {i}</g>" for i in range(50)) + "</genes>"
+    result = run_convert(tmp_path, "big.xml", xml.encode())
+    assert result.warnings == ["The XML file is large, so it is shown as it is, without re-indenting."]
+    assert "TP53" in pdf_text(result.pdf_path)
+
+
+def test_html_saved_as_doc_is_refused(tmp_path):
+    for data in (b"<html><img src='http://example.org/x.png'>TP53</html>", "<html>TP53</html>".encode("utf-16"),
+                 b"MIME-Version: 1.0\r\nContent-Type: multipart/related"):  # fmt: skip
+        with pytest.raises(ConversionError) as err:
+            run_convert(tmp_path, "page.doc", data)
+        assert err.value.status == 415 and "web page" in err.value.message
+
+
+def test_converter_output_is_not_shown_to_users(tmp_path, caplog):
+    fake = tmp_path / "fake-soffice"
+    fake.write_text("#!/bin/sh\necho 'Error: /srv/secret/path/original.docx is broken' >&2\nexit 1\n")
+    fake.chmod(0o755)
+    converters = Converters(soffice=str(fake), ocrmypdf=None, tesseract=None, gs=None)
+    doc = tmp_path / "doc"
+    doc.mkdir()
+    src = doc / "original.docx"
+    src.write_bytes((EXAMPLES / "msword_example.docx").read_bytes())
+    with pytest.raises(ConversionError) as err:
+        convert(src, ".docx", doc, converters, 30)
+    assert err.value.status == 422
+    assert "/srv/secret" not in err.value.message and "LibreOffice could not convert" in err.value.message
+    assert "/srv/secret" in caplog.text  # logged for the operator
+
+
+def test_pdf_decompression_bomb_is_bounded(tmp_path):
+    bomb = tmp_path / "bomb.pdf"
+    bomb.write_bytes(compressed_text_pdf(200_000_000))  # 200 MB of text operators in a ~0.5 MB file
+    started = time.monotonic()
+    check = inspect_pdf(bomb)
+    assert time.monotonic() - started < 10
+    assert check.pages == 1  # the stream is over pypdf's (lowered) limits: not extracted, not fatal
+
+
+def test_pdf_page_cap(tmp_path, monkeypatch):
+    monkeypatch.setattr(convert_module, "MAX_PDF_PAGES", 2)
+    writer = PdfWriter()
+    for _ in range(3):
+        writer.add_blank_page(200, 200)
+    path = tmp_path / "three.pdf"
+    with path.open("wb") as fh:
+        writer.write(fh)
+    with pytest.raises(ConversionError) as err:
+        inspect_pdf(path)
+    assert err.value.status == 422 and "at most 2 pages" in err.value.message
+
+
+def test_pdf_check_runs_in_a_separate_process(tmp_path):
+    data = (EXAMPLES / "pdf_file_2.pdf").read_bytes()
+    (tmp_path / "document.pdf").write_bytes(data)
+    check = convert_module.check_pdf(tmp_path / "document.pdf", tmp_path, 30)
+    assert check.pages > 1 and check.has_text
+
+
+def test_worker_failures_are_generic(tmp_path):
+    with pytest.raises(ConversionError) as err:
+        convert_module.run_worker("no-such-task", [], tmp_path, 30, "Testing")
+    assert err.value.status == 422
+
+
+def test_slow_converter_is_stopped(tmp_path):
+    started = time.monotonic()
+    with pytest.raises(ConversionError) as err:
+        convert_module._run(["sleep", "30"], tmp_path, 1, "The test tool")
+    assert time.monotonic() - started < 10
+    assert err.value.message == "The test tool took longer than 1 seconds and was stopped."
+
+
+def test_converted_pdf_size_cap(tmp_path):
+    src = tmp_path / "original.txt"
+    src.write_bytes(b"TP53 " * 1000)
+    with pytest.raises(ConversionError) as err:
+        convert(src, ".txt", tmp_path, NO_CONVERTERS, 30, max_pdf_bytes=1000)
+    assert err.value.status == 422 and "too large" in err.value.message

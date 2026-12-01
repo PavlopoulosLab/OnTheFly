@@ -1,7 +1,10 @@
 // User guide. Limits and available converters come from the server configuration when it is loaded.
-import { DEFAULT_FLAME_URL } from '../components/Header'
+import { CATEGORIES } from '../categories'
+import { exampleHref } from '../components/examples'
+import { asset, DEFAULT_FLAME_URL } from '../components/Header'
 import { hrefOf, scrollToId } from '../components/route'
-import type { AppConfig, Organism } from '../types'
+import type { AppConfig, ExampleFile, Organism } from '../types'
+import ExamplesSection from './ExamplesSection'
 import FlameSection from './FlameSection'
 import { ExtLink, FlameCitations, OnTheFlyCitations, Section } from './helpParts'
 import { CategoriesSection, FormatsSection } from './ReferenceSections'
@@ -9,26 +12,36 @@ import { CategoriesSection, FormatsSection } from './ReferenceSections'
 interface HelpProps {
   config: AppConfig | null
   organisms: Organism[]
+  /** Bundled examples from the server; null while not loaded. */
+  examples: ExampleFile[] | null
 }
+
+/** Category groups (entity-table tabs) in CATEGORIES order. */
+const CATEGORY_GROUPS = [...new Set(CATEGORIES.map((c) => c.group))]
 
 const SECTIONS = [
   { id: 'help-overview', title: 'What OnTheFly does' },
   { id: 'help-flame', title: 'Functional enrichment with Flame 3.0' },
   { id: 'help-formats', title: 'Supported formats and limits' },
+  { id: 'help-examples', title: 'Example files' },
   { id: 'help-steps', title: 'Step by step' },
+  { id: 'help-documents', title: 'Documents, tabs and sheets' },
   { id: 'help-viewer', title: 'Reading an annotated document' },
   { id: 'help-categories', title: 'Entity types, colours and databases' },
-  { id: 'help-tables', title: 'Entity tables: duplicates and ambiguous matches' },
-  { id: 'help-send', title: 'Sending genes to Flame' },
+  { id: 'help-tables', title: 'Entity tables: tabs, duplicates and ambiguous matches' },
+  { id: 'help-selection', title: 'Selecting genes and other entities' },
+  { id: 'help-send', title: 'Sending genes to Flame (one or many documents)' },
   { id: 'help-privacy', title: 'Privacy' },
   { id: 'help-cite', title: 'How to cite' },
 ]
 
-export default function Help({ config, organisms }: HelpProps) {
+export default function Help({ config, organisms, examples }: HelpProps) {
   const flameUrl = config?.flameUrl || DEFAULT_FLAME_URL
   const flameHost = flameUrl.replace(/^https?:\/\//, '').replace(/\/$/, '')
   const taggerUrl = config?.taggerUrl || 'https://tagger.jensenlab.org'
   const notInFlame = organisms.filter((o) => !o.inFlame).length
+  const retention = config?.retentionHours ?? 24
+  const retentionText = retention === 1 ? '1 hour' : `${retention.toLocaleString()} hours`
 
   return (
     <article className="doc-page help-page">
@@ -68,10 +81,29 @@ export default function Help({ config, organisms }: HelpProps) {
           and other terms that a paper, report or table mentions, together with their database identifiers.
         </p>
         <ul>
-          <li>Upload articles and other files (PDF, Word, Excel, OpenOffice, RTF, text, tables, XML, images, PostScript) or paste text.</li>
+          <li>
+            Upload articles and other files (PDF, Word, Excel, OpenOffice/LibreOffice, RTF, text, tables, XML, images,
+            PostScript), paste text, or open one of the bundled{' '}
+            <a
+              href={hrefOf('help')}
+              onClick={(e) => {
+                e.preventDefault()
+                scrollToId('help-examples')
+              }}
+            >
+              example files
+            </a>
+            . Every file is shown in its own tab, and every worksheet of a spreadsheet in its own sheet tab.
+          </li>
           <li>Read each document in its original layout with the recognised entities highlighted; hover over a highlight to see what it is and to open it in databases.</li>
-          <li>Review the entities in sortable tables, in which repeated mentions and ambiguous matches are grouped.</li>
-          <li>Select genes/proteins and send them with one click to Flame 3.0 for enrichment and further analysis.</li>
+          <li>
+            Review the entities in sortable tables: all of them together in one table, or one tab per entity type
+            (genes/proteins, chemicals, diseases…). Repeated mentions and ambiguous matches are grouped.
+          </li>
+          <li>
+            Select genes/proteins and send them with one click to Flame 3.0 for enrichment and further analysis, from
+            one document or from many documents and sheets at once.
+          </li>
         </ul>
         <p className="notice notice-info">
           OnTheFly 3.0 concentrates on text mining. The functional enrichment, literature enrichment and interaction
@@ -82,6 +114,8 @@ export default function Help({ config, organisms }: HelpProps) {
       <FlameSection flameUrl={flameUrl} />
 
       <FormatsSection config={config} />
+
+      <ExamplesSection examples={examples} config={config} />
 
       <Section id="help-steps" title="Step by step">
         <ol className="steps-list">
@@ -94,8 +128,10 @@ export default function Help({ config, organisms }: HelpProps) {
           </li>
           <li>
             <strong>Add documents</strong>: drag files onto the upload area or click <em>Choose files…</em>, paste text
-            and click <em>Add text</em>, or click one of the <em>Try an example</em> buttons. The document list shows the
-            progress of each file; if the server cannot convert a file, it shows why.
+            and click <em>Add text</em>, or open the <em>Examples</em> menu and click an example (try{' '}
+            <a href={exampleHref('excel_multi_sheet.xlsx')}>the Excel example with several sheets</a>). Each file
+            becomes a document with its own tab. The document list shows the progress of each file; if the server cannot
+            convert a file, it shows why.
           </li>
           <li>
             <strong>Annotation is automatic</strong>: as soon as a document is displayed, its text is sent to the tagger.
@@ -103,23 +139,58 @@ export default function Help({ config, organisms }: HelpProps) {
             <em>Retry</em> button).
           </li>
           <li>
-            <strong>Read the document</strong>: switch between documents with the tabs above the viewer. Highlights are
-            coloured by entity type; hover over one for details and database links.
+            <strong>Read the document</strong>: switch between documents with the tabs above the viewer, and between
+            the sheets of a spreadsheet with the sheet tabs below them. Highlights are coloured by entity type; hover
+            over one for details and database links.
           </li>
           <li>
-            <strong>Review the entities</strong> in the table on the right, for the current document or for all
-            documents. Sort by any column, search, filter by entity type, and click the number of mentions to jump to a
-            mention in the document. <em>Download CSV</em> saves the table.
+            <strong>Review the entities</strong> in the table on the right, for the current sheet, the current document or
+            all documents. The <em>All</em> tab lists every term; the other tabs list one entity type each. Sort by any
+            column, search, and click the number of mentions to jump to a mention in the document.{' '}
+            <em>Download CSV</em> saves the current tab.
           </li>
           <li>
             <strong>Select genes/proteins</strong> with the check boxes, with <em>Select all</em> /{' '}
-            <em>Select none</em>, or in the hover cards, and <strong>send them to Flame 3.0</strong>.
+            <em>Select none</em>, or in the hover cards, and <strong>send them to Flame 3.0</strong>: tick the documents
+            and sheets whose genes you want and send them all in one go.
           </li>
           <li>
             <strong>Changed the options?</strong> After changing the organism or the entity types, click{' '}
             <em>Re-annotate</em> to annotate all documents again with the new settings.
           </li>
         </ol>
+      </Section>
+
+      <Section id="help-documents" title="Documents, tabs and sheets">
+        <ul>
+          <li>
+            <strong>Every document has its own tab</strong> above the viewer: each uploaded file, each piece of pasted
+            text and each example. Click a tab (or use the arrow keys on a focused tab) to switch; the document list on
+            the left shows the same documents with their status, and the × button removes one. Up to{' '}
+            {config?.maxFiles ?? 10} documents can be open at a time.
+          </li>
+          <li>
+            <strong>Spreadsheets have sheet tabs.</strong> For an Excel or LibreOffice workbook (<code>.xlsx</code>,{' '}
+            <code>.xls</code>, <code>.ods</code>) every worksheet appears as its own tab under the document tab, next to{' '}
+            <em>All sheets</em>, which shows the whole workbook. Hidden and empty sheets are left out; a workbook with
+            a single sheet shows just its name.
+          </li>
+          <li>
+            Each sheet keeps its own highlights: the colour legend counts the terms of the sheet shown, and the entity
+            panel can be limited to <em>This sheet</em>. Choosing a sheet tab switches the entity panel to that sheet
+            (unless it shows all documents). Clicking a mention in the table opens the right document and, if needed,
+            the sheet that contains it.
+          </li>
+          <li>
+            Annotation runs separately for every document, so documents can be added while others are still being
+            annotated.
+          </li>
+          <li>
+            If a document can no longer be displayed (for example because it was deleted from the server after{' '}
+            {retentionText}), its entry shows the reason with <em>Retry</em> and <em>remove it</em>: remove it and add
+            the file again.
+          </li>
+        </ul>
       </Section>
 
       <Section id="help-viewer" title="Reading an annotated document">
@@ -133,57 +204,98 @@ export default function Help({ config, organisms }: HelpProps) {
           </li>
           <li>
             The <strong>colour legend</strong> above the document shows how many terms of each type the current document
-            contains. Click an item to hide or show those highlights; <em>Show all</em> brings them all back.
+            (or sheet) contains. Click an item to hide or show those highlights; <em>Show all</em> brings them all back.
           </li>
           <li>When a text matches more than one entity (for example a gene and a disease of the same name), its card lists every candidate.</li>
+          <li>
+            <strong>Keyboard:</strong> press <kbd>Tab</kbd> to move into the document, then the left/right arrow keys
+            (or <kbd>N</kbd> / <kbd>P</kbd>) go to the next or previous highlight, <kbd>Home</kbd> / <kbd>End</kbd> to
+            the first or last one; <kbd>Enter</kbd> opens its card and <kbd>Escape</kbd> closes it.
+          </li>
         </ul>
       </Section>
 
       <CategoriesSection />
 
-      <Section id="help-tables" title="Entity tables: duplicates and ambiguous matches">
+      <Section id="help-tables" title="Entity tables: tabs, duplicates and ambiguous matches">
         <ul>
+          <li>
+            <strong>All terms together, and one tab per type.</strong> The <em>All</em> tab lists every term found, of
+            every type, in one table. Next to it there is one tab for each type of entity that was found, with the
+            number of terms in brackets: {CATEGORY_GROUPS.join(', ')}. Every tab is the same sortable table, limited to
+            its type; tabs without terms are not shown. <em>Select all</em>, <em>Select none</em> and{' '}
+            <em>Download CSV</em> act on the rows of the current tab (after the search).
+          </li>
+          <li>
+            <strong>Scope.</strong> Above the table, choose whose terms are listed: <em>This sheet</em> (when a sheet of
+            a spreadsheet is shown), <em>This document</em> or <em>All documents</em>. With all documents, a{' '}
+            <em>Documents</em> column shows in which documents each term occurs.
+          </li>
           <li>
             <strong>Duplicates are grouped.</strong> A term mentioned many times, or written in different ways that point
             to the same entity (“p53” and “TP53”), is one row. The row shows each written form with its count (for
-            example “p53 ×3, TP53 ×1”), the total number of mentions and, for all documents together, the documents in
-            which it appears.
+            example “p53 ×3, TP53 ×1”) and the total number of mentions. Clicking the number of mentions shows the
+            mentions in the document one after the other.
           </li>
           <li>
             <strong>Ambiguous matches are grouped and flagged.</strong> When a text matches several entities (for example
             “COX-2”, which can stand for more than one protein), its mentions form one row marked as ambiguous. Expand the
             row to see each candidate with its own identifier and links, and select the right one(s) individually.
           </li>
-          <li>
-            <strong>Selecting.</strong> Tick the check box of a row, or use <em>Select all</em> / <em>Select none</em>,
-            which act on the rows currently shown (after search and filters). Candidates of ambiguous rows are{' '}
-            <strong>not</strong> selected by <em>Select all</em> unless you tick{' '}
-            <em>Include ambiguous candidates in Select all</em>. The selection is shared by the table, the hover cards
-            and all documents.
-          </li>
-          <li>
-            <strong>Scope.</strong> With several documents, choose <em>This document</em> or <em>All documents</em> above
-            the table. Clicking a mention count opens the right document and scrolls to the mention.
-          </li>
         </ul>
       </Section>
 
-      <Section id="help-send" title="Sending genes to Flame">
-        <ol>
-          <li>Select the genes/proteins you are interested in. Only genes/proteins are sent; the other entity types are there for reading and reviewing.</li>
+      <Section id="help-selection" title="Selecting genes and other entities">
+        <ul>
           <li>
-            In the <em>Functional enrichment with Flame 3.0</em> panel below the entity table, choose one list per
-            document (each named after its document) or one merged list.
+            Tick the check box of a row, use <em>Select all</em> / <em>Select none</em> for the rows of the current tab,
+            or select genes in the hover cards of the document.
           </li>
           <li>
-            Click the send button. OnTheFly creates a new Flame workspace with your list(s) and opens it in a new tab;
-            Flame recognises the identifiers itself. Run the enrichment there with any of Flame’s tools.
+            <strong>One selection for everything.</strong> The selection is shared by all tabs, all documents and
+            sheets, the tables and the hover cards: a gene selected in one document is selected wherever it occurs.
+            Switching tabs, documents or scope never loses it. The table shows how many selected terms are not in the
+            current view, and <em>Clear whole selection</em> deselects everything at once.
+          </li>
+          <li>
+            Candidates of ambiguous rows are <strong>not</strong> selected by <em>Select all</em> unless you tick{' '}
+            <em>Include ambiguous candidates in Select all</em>, so that a doubtful match is never sent by accident.
+          </li>
+          <li>Only genes/proteins are sent to Flame; the other entity types can be selected and exported as CSV.</li>
+        </ul>
+      </Section>
+
+      <Section id="help-send" title="Sending genes to Flame (one or many documents)">
+        <div className="send-intro">
+          <img src={asset('flame-logo-small.png')} alt="" width={32} height={48} />
+          <p>
+            <strong>Flame 3.0 does the functional enrichment.</strong> OnTheFly collects the genes; one click hands
+            them to Flame, which opens them in a new workspace where enrichment, networks and all of its other analyses
+            are available.
+          </p>
+        </div>
+        <ol>
+          <li>Select the genes/proteins you are interested in, in as many documents and sheets as you like.</li>
+          <li>
+            In the <em>Functional enrichment with Flame 3.0</em> panel below the entity table, every annotated document
+            (and every sheet of a workbook) is listed with the number of selected genes it contains.{' '}
+            <strong>Tick one or many</strong> of them, or use <em>Select all</em> / <em>Select none</em>.
+          </li>
+          <li>
+            Choose the gene lists: <em>One list per ticked document/sheet</em> (each list named after its document,
+            or “file › sheet”, holding only the selected genes found there) or <em>One merged list</em> (all selected
+            genes of the ticked documents/sheets together, without duplicates).
+          </li>
+          <li>
+            Click the send button. All ticked documents and sheets are sent <strong>in one go</strong>: Flame creates{' '}
+            <strong>one workspace</strong> holding all the lists and opens it in a new tab, so the lists can be
+            analysed and compared side by side. Flame recognises the identifiers itself.
           </li>
         </ol>
         <p>
-          Flame analyses one organism at a time. If your documents were annotated with different organisms, choose whose
-          genes to send. Organisms marked <span className="tag tag-warn">not in Flame</span> can be annotated, but their
-          genes cannot be sent.
+          Flame analyses one organism at a time. If your documents were annotated with different organisms, tick the
+          documents of one organism. Organisms marked <span className="tag tag-warn">not in Flame</span> can be annotated,
+          but their genes cannot be sent.
         </p>
       </Section>
 
@@ -191,7 +303,8 @@ export default function Help({ config, organisms }: HelpProps) {
         <ul>
           <li>
             Uploaded files and pasted text are processed on the OnTheFly server, stored only to convert and show them,
-            and <strong>deleted after 24 hours</strong>. Removing a document from the list deletes it straight away.
+            and <strong>deleted after {retentionText}</strong>. Removing a document from the list deletes it straight
+            away. The example files are part of OnTheFly and are not affected.
           </li>
           <li>
             To find entities, the text of your documents is sent to the JensenLab tagger (
@@ -199,8 +312,8 @@ export default function Help({ config, organisms }: HelpProps) {
             genes/proteins are sent to <ExtLink href="https://string-db.org">STRING</ExtLink> to look up their names.
           </li>
           <li>
-            Only when you click the send button are the <strong>selected gene lists</strong> (named after your documents)
-            sent to Flame 3.0 ({flameHost}).
+            Only when you click the send button are the <strong>selected gene lists</strong> (named after your documents
+            and sheets) sent to Flame 3.0 ({flameHost}).
           </li>
           <li>OnTheFly has no user accounts and does not use cookies or third-party trackers.</li>
           <li>

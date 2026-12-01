@@ -1,6 +1,15 @@
 // Pure helpers for the state kept in App.tsx (documents, annotation settings, selection, organisms).
 import { CATEGORIES, categoryOfType, type CategoryDef } from '../categories'
-import { refKey, type AnnotateResponse, type CategoryKey, type LoadedDocument, type Organism, type RefKey } from '../types'
+import { pageInSection } from '../sections'
+import {
+  refKey,
+  type AnnotateResponse,
+  type CategoryKey,
+  type DocumentSection,
+  type LoadedDocument,
+  type Organism,
+  type RefKey,
+} from '../types'
 
 export interface AnnotationSettings {
   taxid: number
@@ -81,13 +90,20 @@ export function matchCount(doc: LoadedDocument): number {
   return doc.annotation?.pages.reduce((n, p) => n + p.matches.length, 0) ?? 0
 }
 
-/** Highlights per category in one document (a match counts once for each category of its candidates). */
-export function countsByCategory(doc: LoadedDocument | undefined): Map<CategoryKey, number> {
+/**
+ * Highlights per category in one document, or in one of its sheets (a match counts once for each
+ * category of its candidates).
+ */
+export function countsByCategory(
+  doc: LoadedDocument | undefined,
+  section?: DocumentSection | null,
+): Map<CategoryKey, number> {
   const counts = new Map<CategoryKey, number>()
   if (!doc?.annotation) return counts
   const { pages, entities } = doc.annotation
-  for (const page of pages) {
-    for (const m of page.matches) {
+  for (let p = 0; p < pages.length; p++) {
+    if (!pageInSection(p, section)) continue
+    for (const m of pages[p].matches) {
       const cats = new Set((entities[m.key] ?? []).map((r) => categoryOfType(r.type)?.key).filter(Boolean))
       cats.forEach((c) => counts.set(c as CategoryKey, (counts.get(c as CategoryKey) ?? 0) + 1))
     }

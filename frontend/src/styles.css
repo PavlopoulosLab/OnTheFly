@@ -546,17 +546,103 @@ a.btn-primary:hover {
 .examples {
   margin-top: 12px;
 }
-.examples-label {
-  font-size: 0.85rem;
+.examples-toggle {
+  justify-content: flex-start;
+}
+.examples-caret {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.15s;
+}
+.examples-toggle[aria-expanded='true'] .examples-caret {
+  transform: rotate(90deg);
+}
+.examples-panel {
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.examples-panel .hint,
+.examples-panel .notice {
+  margin: 0;
+}
+.examples-group-title {
+  margin: 0 0 4px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.3;
   color: var(--muted);
 }
-.examples ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 6px 0 0;
+.examples-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
   padding: 0;
   list-style: none;
+}
+.example-item {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+}
+.example-open {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.86rem;
+  text-align: left;
+  cursor: pointer;
+}
+.example-open:hover:not(:disabled) {
+  background: var(--accent-soft);
+}
+.example-open:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+.example-reason {
+  font-size: 0.78rem;
+  color: var(--warn);
+}
+.example-download {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+}
+.example-download:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.example-download svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .paste {
@@ -640,6 +726,10 @@ button.doc-name:hover {
   margin-top: 6px;
   font-size: 0.85rem;
   color: var(--error);
+}
+.doc-error-hint {
+  display: block;
+  margin-top: 2px;
 }
 .doc-warnings {
   margin: 6px 0 0;
@@ -835,6 +925,56 @@ button.doc-name:hover {
 }
 .status-error {
   background: var(--error);
+}
+
+/* Worksheet tabs of a spreadsheet, under its document tab. */
+.sheet-tabs {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  overflow-x: auto;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+.sheet-tab {
+  flex: none;
+  max-width: 200px;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+.sheet-tab:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+.sheet-tab[aria-selected='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+  font-weight: 600;
+}
+.sheet-tab-all {
+  font-style: italic;
+}
+.sheet-tab-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sheet-caption {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.sheet-caption strong {
+  color: var(--text);
 }
 
 .legend {
@@ -1149,6 +1289,43 @@ button.doc-name:hover {
 }
 .doc-table tbody th {
   font-weight: 600;
+}
+
+.muted {
+  color: var(--muted);
+}
+.example-group h3 {
+  margin-top: 20px;
+}
+.example-table th[scope='row'] {
+  font-weight: 600;
+}
+.example-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  white-space: nowrap;
+}
+.example-links .tag {
+  white-space: normal;
+}
+.example-open-all {
+  margin: 6px 0 0;
+  font-size: 0.9rem;
+}
+.send-intro {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.send-intro img {
+  flex: none;
+  width: 32px;
+  height: auto;
+}
+.send-intro p {
+  margin-top: 0;
 }
 
 .people {

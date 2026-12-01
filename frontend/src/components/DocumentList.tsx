@@ -1,3 +1,4 @@
+import { sectionsOf } from '../sections'
 import type { LoadedDocument } from '../types'
 import { matchCount } from './docState'
 import { formatBytes, SOURCE_FORMAT_LABEL } from './files'
@@ -9,6 +10,8 @@ export interface PendingUpload {
   size: number
   status: 'queued' | 'uploading' | 'error'
   error?: string
+  /** Set when this is a bundled example being opened (file name of the example). */
+  example?: string
 }
 
 interface DocumentListProps {
@@ -17,6 +20,7 @@ interface DocumentListProps {
   activeDocId: string | null
   onActivate: (docId: string) => void
   onRemove: (docId: string) => void
+  /** Try again after an error: annotate again, or load the PDF again when it could not be displayed. */
   onRetry: (docId: string) => void
   onCancelUpload: (localId: string) => void
 }
@@ -66,6 +70,7 @@ export default function DocumentList({
       {docs.map((doc) => {
         const warnings = [...doc.info.warnings, ...(doc.annotation?.warnings ?? [])]
         const pages = doc.pageTexts?.length
+        const sheets = sectionsOf(doc.info).length
         return (
           <li key={doc.info.id} className={`doc-item${doc.info.id === activeDocId ? ' is-active' : ''}`}>
             <div className="doc-item-main">
@@ -91,19 +96,34 @@ export default function DocumentList({
             <div className="doc-meta">
               <span>{SOURCE_FORMAT_LABEL[doc.info.sourceFormat] ?? doc.info.sourceFormat}</span>
               <span>{formatBytes(doc.info.sizeBytes)}</span>
+              {sheets > 0 && <span>{sheets === 1 ? '1 sheet' : `${sheets} sheets`}</span>}
               {pages !== undefined && <span>{pages === 1 ? '1 page' : `${pages} pages`}</span>}
               <StatusBadge doc={doc} />
             </div>
-            {doc.status === 'error' && (
-              <div className="doc-error" role="alert">
-                <span>{doc.error ?? 'Annotation failed.'}</span>
-                {doc.pageTexts && (
+            {doc.status === 'error' &&
+              (doc.pageTexts ? (
+                <div className="doc-error" role="alert">
+                  <span>{doc.error ?? 'Annotation failed.'}</span>
                   <button type="button" className="btn btn-link" onClick={() => onRetry(doc.info.id)}>
                     Retry
                   </button>
-                )}
-              </div>
-            )}
+                </div>
+              ) : (
+                // The PDF itself could not be shown (e.g. it was deleted on the server after the retention period).
+                <div className="doc-error" role="alert">
+                  <span>{doc.error ?? 'The document could not be displayed.'}</span>
+                  <span className="doc-error-hint">
+                    <button type="button" className="btn btn-link" onClick={() => onRetry(doc.info.id)}>
+                      Retry
+                    </button>{' '}
+                    or{' '}
+                    <button type="button" className="btn btn-link" onClick={() => onRemove(doc.info.id)}>
+                      remove it
+                    </button>{' '}
+                    and add the file again.
+                  </span>
+                </div>
+              ))}
             {warnings.length > 0 && (
               <ul className="doc-warnings">
                 {warnings.map((w, i) => (
@@ -131,17 +151,21 @@ export default function DocumentList({
             </button>
           </div>
           <div className="doc-meta">
-            <span>{formatBytes(u.size)}</span>
+            {u.size > 0 && <span>{formatBytes(u.size)}</span>}
             {u.status === 'queued' && <span className="badge badge-ready">Waiting…</span>}
             {u.status === 'uploading' && (
               <span className="badge badge-annotating">
                 <span className="spinner" aria-hidden="true" />
-                Uploading and converting…
+                {u.example ? 'Opening example…' : 'Uploading and converting…'}
               </span>
             )}
-            {u.status === 'error' && <span className="badge badge-error">Upload failed</span>}
+            {u.status === 'error' && (
+              <span className="badge badge-error">{u.example ? 'Example not opened' : 'Upload failed'}</span>
+            )}
           </div>
-          {u.status === 'uploading' && <div className="progress" role="progressbar" aria-label={`Uploading ${u.name}`} />}
+          {u.status === 'uploading' && (
+            <div className="progress" role="progressbar" aria-label={`${u.example ? 'Opening' : 'Uploading'} ${u.name}`} />
+          )}
           {u.status === 'error' && (
             <div className="doc-error" role="alert">
               {u.error}

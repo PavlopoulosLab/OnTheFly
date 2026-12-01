@@ -110,9 +110,10 @@ function createMark(text: string, page: number, piece: Piece, candidates: readon
   mark.dataset.page = String(page)
   mark.dataset.start = String(match.start)
   mark.dataset.end = String(match.end)
-  // Only the first piece of a match is a tab stop, so keyboard users get one stop per match.
+  // Keyboard focus goes to the first piece of a match. No mark is a Tab stop by itself: the viewer makes
+  // exactly one of them the Tab stop (roving tabindex, see roving.ts).
   mark.dataset.first = piece.first ? '1' : '0'
-  mark.tabIndex = piece.first ? 0 : -1
+  mark.tabIndex = -1
   mark.setAttribute('aria-haspopup', 'dialog')
 
   const cats = categoriesOf(candidates)
@@ -126,9 +127,14 @@ function createMark(text: string, page: number, piece: Piece, candidates: readon
   return mark
 }
 
+/** A highlight is shown when at least one of its categories is visible; unknown categories stay visible. */
+export function isShownIn(cats: readonly CategoryKey[], visible: ReadonlySet<CategoryKey>): boolean {
+  return cats.length === 0 || cats.some((c) => visible.has(c))
+}
+
 /**
  * Update visibility (category filter) and selection outline of every mark under `root`.
- * A mark is shown when at least one of its categories is visible; marks of unknown categories stay visible.
+ * Hidden marks lose keyboard focusability; which shown mark is the Tab stop is decided by the viewer.
  */
 export function refreshMarkStates(
   root: ParentNode,
@@ -138,13 +144,12 @@ export function refreshMarkStates(
 ): void {
   for (const mark of root.querySelectorAll<HTMLElement>(MARK_SELECTOR)) {
     const cats = (mark.dataset.cats ?? '').split(' ').filter(Boolean) as CategoryKey[]
-    const shown = cats.length === 0 || cats.some((c) => visible.has(c))
+    const shown = isShownIn(cats, visible)
     const candidates = entities[mark.dataset.key ?? ''] ?? []
     const isSelected = candidates.some((c) => selected.has(refKey(c)))
     mark.classList.toggle('otf-hidden', !shown)
     mark.classList.toggle('otf-selected', shown && isSelected)
-    // Hidden marks leave the tab order; visible ones get their original tab stop back.
-    mark.tabIndex = shown && mark.dataset.first === '1' ? 0 : -1
+    if (!shown) mark.tabIndex = -1
     if (!shown) mark.setAttribute('aria-hidden', 'true')
     else mark.removeAttribute('aria-hidden')
   }

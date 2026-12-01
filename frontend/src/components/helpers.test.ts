@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_CATEGORIES } from '../categories'
-import type { AnnotateResponse, LoadedDocument, Organism } from '../types'
+import type { AnnotateResponse, AppConfig, ExampleFile, LoadedDocument, Organism } from '../types'
 import {
   countsByCategory,
   filterOrganisms,
@@ -11,8 +11,26 @@ import {
   sameCategories,
   toggleKeys,
 } from './docState'
+import {
+  BUNDLED_EXAMPLES,
+  checkExamples,
+  exampleHref,
+  fallbackExamples,
+  groupExamples,
+  parseExampleParam,
+  stripExampleParam,
+  unavailableReason,
+} from './examples'
 import { extensionOf, formatBytes, validateFiles } from './files'
-import { parseHash } from './route'
+import { parseHash, pathRedirect } from './route'
+import {
+  activeSectionOf,
+  effectiveScope,
+  nextSheetTab,
+  pruneActiveSections,
+  sectionIndexForFocus,
+  sectionIndexForPage,
+} from './sheets'
 
 const config = { maxFiles: 3, maxFileMB: 1, acceptedExtensions: ['.pdf', '.txt', '.docx'] }
 const file = (name: string, size = 100) => ({ name, size })
@@ -60,6 +78,8 @@ describe('parseHash', () => {
     expect(parseHash('#/About')).toBe('about')
     expect(parseHash('#help')).toBe('help')
     expect(parseHash('#/unknown')).toBe('annotate')
+    expect(parseHash('#/annotate?example=a.pdf')).toBe('annotate')
+    expect(parseHash('#/help?x=1')).toBe('help')
   })
 })
 
@@ -137,5 +157,185 @@ describe('organisms', () => {
     expect(filterOrganisms(organisms, 'cow').map((o) => o.taxid)).toEqual([9913])
     expect(filterOrganisms(organisms, '960').map((o) => o.taxid)).toEqual([9606])
     expect(filterOrganisms(organisms, 'homo human').map((o) => o.taxid)).toEqual([9606])
+  })
+})
+
+describe('example links', () => {
+  it('parses one or several examples from the hash, in order and without duplicates', () => {
+    expect(parseExampleParam('#/annotate?example=pdf_file_1.pdf')).toEqual(['pdf_file_1.pdf'])
+    expect(parseExampleParam('#/annotate?example=a.pdf,b.xlsx')).toEqual(['a.pdf', 'b.xlsx'])
+    expect(parseExampleParam('#/annotate?example=a.pdf&example=b.xlsx,a.pdf')).toEqual(['a.pdf', 'b.xlsx'])
+    expect(parseExampleParam('#/annotate?example=%20a.pdf%20,,')).toEqual(['a.pdf'])
+    expect(parseExampleParam('#/annotate?example=my%20file.txt')).toEqual(['my file.txt'])
+    expect(parseExampleParam('#/annotate')).toEqual([])
+    expect(parseExampleParam('')).toEqual([])
+    expect(parseExampleParam('#/annotate?other=1')).toEqual([])
+  })
+
+  it('removes only the example parameter from the hash', () => {
+    expect(stripExampleParam('#/annotate?example=a.pdf,b.xlsx')).toBe('#/annotate')
+    expect(stripExampleParam('#/annotate?example=a.pdf&x=1')).toBe('#/annotate?x=1')
+    expect(stripExampleParam('#/help')).toBe('#/help')
+  })
+
+  it('builds links that parse back to the same files', () => {
+    const href = exampleHref('pdf_file_1.pdf', 'my file.txt')
+    expect(href).toBe('#/annotate?example=pdf_file_1.pdf,my%20file.txt')
+    expect(parseExampleParam(href)).toEqual(['pdf_file_1.pdf', 'my file.txt'])
+  })
+})
+
+describe('examples', () => {
+  const ex = (file: string, group: ExampleFile['group'], patch: Partial<ExampleFile> = {}): ExampleFile => ({
+    file,
+    label: file,
+    group,
+    sizeBytes: 1,
+    needs: null,
+    available: true,
+    downloadUrl: `/api/examples/${file}`,
+    ...patch,
+  })
+
+  it('bundles the 13 examples with the user-facing labels and groups', () => {
+    expect(BUNDLED_EXAMPLES).toHaveLength(13)
+    const groups = groupExamples(fallbackExamples(null))
+    expect(groups.map((g) => [g.title, g.items.length])).toEqual([
+      ['Example PDF Files', 2],
+      ['Example Office Text (MS Word, OpenOffice, LibreOffice etc) Files', 3],
+      ['Example spreadsheet (MS Excel, LibreOffice etc) files', 2],
+      ['Example text files', 3],
+      ['Example image files', 3],
+    ])
+    expect(groups[2].items.map((e) => e.label)).toEqual([
+      'LibreOffice (*.ods) example (1 sheet)',
+      'MS Excel (*.xlsx) example (multiple sheets)',
+    ])
+  })
+
+  it('judges availability of the bundled list from the configured converters', () => {
+    const converters = { libreoffice: false, ocr: true, ghostscript: false }
+    const list = fallbackExamples({ converters } as AppConfig)
+    expect(list.find((e) => e.file === 'msword_example.docx')!.available).toBe(false)
+    expect(list.find((e) => e.file === 'image_file_1.jpg')!.available).toBe(true)
+    expect(list.find((e) => e.file === 'excel_multi_sheet.xlsx')!.available).toBe(true)
+  })
+
+  it('groups in a fixed order, leaving out empty groups', () => {
+    const groups = groupExamples([ex('b.png', 'Image'), ex('a.pdf', 'PDF'), ex('c.png', 'Image')])
+    expect(groups.map((g) => [g.group, g.items.map((e) => e.file)])).toEqual([
+      ['PDF', ['a.pdf']],
+      ['Image', ['b.png', 'c.png']],
+    ])
+  })
+
+  it('explains why an example cannot be opened', () => {
+    expect(unavailableReason({ available: true, needs: 'libreoffice' })).toBeNull()
+    expect(unavailableReason({ available: false, needs: 'libreoffice' })).toBe('needs LibreOffice on the server')
+    expect(unavailableReason({ available: false, needs: 'ocr' })).toMatch(/^needs OCR .* on the server$/)
+    expect(unavailableReason({ available: false, needs: null })).toBe('not available on this server')
+  })
+
+  it('refuses unknown and unavailable examples', () => {
+    const list = [ex('a.pdf', 'PDF'), ex('w.docx', 'Office text', { needs: 'libreoffice', available: false, label: 'Word' })]
+    const { accepted, rejected } = checkExamples(['a.pdf', 'w.docx', 'zzz'], list)
+    expect(accepted).toEqual(['a.pdf'])
+    expect(rejected).toEqual([
+      { name: 'Word', reason: 'This example needs LibreOffice on the server.' },
+      { name: 'zzz', reason: 'There is no example file with this name.' },
+    ])
+    expect(checkExamples(['zzz'], null).accepted).toEqual(['zzz'])
+  })
+})
+
+describe('pathRedirect', () => {
+  it('maps plain /help and /about paths to hash routes', () => {
+    expect(pathRedirect('/help', '', '')).toBe('/#/help')
+    expect(pathRedirect('/about/', '?x=1', '')).toBe('/?x=1#/about')
+    expect(pathRedirect('/onthefly/help', '', '', '/onthefly/')).toBe('/onthefly/#/help')
+    expect(pathRedirect('/HELP', '', '#/')).toBe('/#/help')
+  })
+
+  it('leaves other addresses alone', () => {
+    expect(pathRedirect('/', '', '')).toBeNull()
+    expect(pathRedirect('/help', '', '#/about')).toBeNull()
+    expect(pathRedirect('/api/help', '', '')).toBeNull()
+    expect(pathRedirect('/other/help', '', '', '/onthefly/')).toBeNull()
+  })
+})
+
+describe('sheets', () => {
+  const sections = [
+    { name: 'Genes', firstPage: 0, lastPage: 1 },
+    { name: 'Drugs', firstPage: 2, lastPage: 2 },
+    { name: 'Notes', firstPage: 3, lastPage: 4 },
+  ]
+  const book = { ...doc().info, id: 'book', sections }
+  const plain = doc().info
+
+  it('resolves the active sheet, ignoring indexes that do not exist', () => {
+    expect(activeSectionOf(book, 1)).toBe(sections[1])
+    expect(activeSectionOf(book, null)).toBeNull()
+    expect(activeSectionOf(book, undefined)).toBeNull()
+    expect(activeSectionOf(book, 7)).toBeNull()
+    expect(activeSectionOf(plain, 0)).toBeNull()
+  })
+
+  it('finds the sheet of a page', () => {
+    expect(sectionIndexForPage(book, 0)).toBe(0)
+    expect(sectionIndexForPage(book, 2)).toBe(1)
+    expect(sectionIndexForPage(book, 4)).toBe(2)
+    expect(sectionIndexForPage(book, 9)).toBeNull()
+    expect(sectionIndexForPage(plain, 0)).toBeNull()
+  })
+
+  it('switches sheets for a mention only when the sheet shown does not contain it', () => {
+    expect(sectionIndexForFocus(book, null, 3)).toBeNull() // all sheets: already visible
+    expect(sectionIndexForFocus(book, 0, 1)).toBe(0)
+    expect(sectionIndexForFocus(book, 0, 2)).toBe(1)
+    expect(sectionIndexForFocus(book, 1, 4)).toBe(2)
+    expect(sectionIndexForFocus(book, 2, 9)).toBeNull() // page in no sheet: show the whole workbook
+  })
+
+  it('moves between sheet tabs with the arrow keys, Home and End', () => {
+    // Tab positions: All sheets, Genes, Drugs, Notes.
+    expect(nextSheetTab(null, 3, 'ArrowRight')).toBe(0)
+    expect(nextSheetTab(0, 3, 'ArrowLeft')).toBeNull()
+    expect(nextSheetTab(null, 3, 'ArrowLeft')).toBe(2)
+    expect(nextSheetTab(2, 3, 'ArrowRight')).toBeNull()
+    expect(nextSheetTab(1, 3, 'Home')).toBeNull()
+    expect(nextSheetTab(null, 3, 'End')).toBe(2)
+    expect(nextSheetTab(1, 3, 'Enter')).toBeUndefined()
+  })
+
+  it('drops the sheets of removed documents', () => {
+    const active = { book: 1, gone: 0 }
+    const pruned = pruneActiveSections(active, [doc({ info: book })])
+    expect(pruned).toEqual({ book: 1 })
+    expect(pruneActiveSections(pruned, [doc({ info: book })])).toBe(pruned)
+  })
+
+  it('decides the entity scope actually used', () => {
+    const sheet = sections[0]
+    expect(effectiveScope('sheet', 1, true, sheet)).toBe('sheet')
+    expect(effectiveScope('sheet', 2, true, null)).toBe('document')
+    expect(effectiveScope('all', 2, true, sheet)).toBe('all')
+    expect(effectiveScope('all', 1, true, null)).toBe('document')
+    expect(effectiveScope('document', 3, false, null)).toBe('all')
+  })
+
+  it('counts highlights of one sheet only', () => {
+    const pages = [
+      { matches: [{ start: 0, end: 4, key: 'k1' }] },
+      { matches: [] },
+      { matches: [{ start: 0, end: 4, key: 'k2' }] },
+      { matches: [] },
+      { matches: [] },
+    ]
+    const workbook = doc({ info: book, annotation: { ...annotation, pages } })
+    expect(countsByCategory(workbook).get('protein')).toBe(1)
+    expect(countsByCategory(workbook, sections[0]).get('chemical')).toBeUndefined()
+    expect(countsByCategory(workbook, sections[1]).get('chemical')).toBe(1)
+    expect(countsByCategory(workbook, sections[1]).get('protein')).toBeUndefined()
   })
 })

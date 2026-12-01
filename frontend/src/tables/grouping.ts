@@ -6,7 +6,8 @@
 // Pure functions only: no React, no I/O.
 
 import { CATEGORIES, categoryOf } from '../categories'
-import type { CategoryKey, EntityRef, LoadedDocument, RefKey } from '../types'
+import { pageInSection } from '../sections'
+import type { CategoryKey, DocumentSection, EntityRef, LoadedDocument, RefKey } from '../types'
 import { refKey } from '../types'
 
 /** One highlighted match. `page` is the 0-based index into `doc.pageTexts`. */
@@ -96,10 +97,17 @@ export function groupIdOf(candidates: EntityRef[]): string {
 /**
  * Groups the mentions of the annotated documents into table rows.
  * `scopeDocId` restricts the result to one document; null/undefined means all documents.
+ * `section` (one worksheet of that document) further restricts it to mentions on the sheet's pages; it is
+ * ignored when `scopeDocId` is null/undefined, since a sheet belongs to one document.
  * Groups are returned in order of their first mention.
  */
-export function groupEntities(docs: LoadedDocument[], scopeDocId?: string | null): EntityGroup[] {
+export function groupEntities(
+  docs: LoadedDocument[],
+  scopeDocId?: string | null,
+  section?: DocumentSection | null,
+): EntityGroup[] {
   const scoped = scopeDocId == null ? docs : docs.filter((d) => d.info.id === scopeDocId)
+  const sheet = scopeDocId == null ? null : section ?? null
 
   // Candidate lists per (document, key): keys are per annotation, so two documents may use the same key differently.
   const candidateCache = new Map<LoadedDocument, Map<string, EntityRef[]>>()
@@ -121,6 +129,7 @@ export function groupEntities(docs: LoadedDocument[], scopeDocId?: string | null
   for (const doc of scoped) {
     if (!isAnnotated(doc)) continue
     for (const m of collectMentions([doc])) {
+      if (!pageInSection(m.page, sheet)) continue
       const candidates = candidatesFor(doc, m.key)
       if (candidates.length === 0) continue // unknown key or only unknown categories
       const id = groupIdOf(candidates)

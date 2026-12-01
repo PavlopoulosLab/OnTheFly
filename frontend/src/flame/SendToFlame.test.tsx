@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, sendToFlame } from '../api'
 import { MT_CO2, PTGS2, TP53, makeDoc } from '../tables/testDocs'
-import type { AppConfig, Organism } from '../types'
+import type { AppConfig, LoadedDocument, Organism } from '../types'
 import { refKey } from '../types'
 import SendToFlame from './SendToFlame'
 
@@ -15,14 +15,32 @@ const sendMock = vi.mocked(sendToFlame)
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-const config = { flameUrl: 'https://flame-enricher.org' } as AppConfig
+const config = { flameUrl: 'https://flame-enrich.org' } as AppConfig
 const organisms: Organism[] = [
   { taxid: 9606, species: 'Homo sapiens', common: 'human', inFlame: true },
+  { taxid: 10090, species: 'Mus musculus', common: 'house mouse', inFlame: true },
   { taxid: 4932, species: 'Saccharomyces cerevisiae', common: 'baker’s yeast', inFlame: false },
 ]
+const MOUSE_TRP53 = { type: 10090, id: 'ENSMUSP00000104298' }
+const YEAST_RAD51 = { type: 4932, id: 'YER095W' }
+
 const a = makeDoc('a', ['TP53 COX-2'], { TP53: 'p', 'COX-2': 'amb' }, { p: [TP53], amb: [PTGS2, MT_CO2] }, { name: 'one.pdf' })
 const b = makeDoc('b', ['TP53'], { TP53: 'p' }, { p: [TP53] }, { name: 'two.pdf' })
-const yeast = makeDoc('y', ['RAD51'], { RAD51: 'k' }, { k: [{ type: 4932, id: 'YER095W' }] }, { name: 'yeast.pdf', taxid: 4932 })
+const mouse = makeDoc('m', ['Trp53'], { Trp53: 'k' }, { k: [MOUSE_TRP53] }, { name: 'mouse.pdf', taxid: 10090 })
+const yeast = makeDoc('y', ['RAD51'], { RAD51: 'k' }, { k: [YEAST_RAD51] }, { name: 'yeast.pdf', taxid: 4932 })
+const custom = makeDoc('c', ['geneX'], { geneX: 'k' }, { k: [{ type: 123456, id: 'GX1' }] }, { name: 'custom.pdf', taxid: 123456 })
+const bookBase = makeDoc('w', ['TP53', 'PTGS2', 'nothing'], { TP53: 'p', PTGS2: 'x' }, { p: [TP53], x: [PTGS2] }, { name: 'book.xlsx' })
+const book: LoadedDocument = {
+  ...bookBase,
+  info: {
+    ...bookBase.info,
+    sections: [
+      { name: 'Up', firstPage: 0, lastPage: 0 },
+      { name: 'Down', firstPage: 1, lastPage: 1 },
+      { name: 'Empty', firstPage: 2, lastPage: 2 },
+    ],
+  },
+}
 
 let container: HTMLDivElement
 let root: Root
@@ -39,28 +57,47 @@ afterEach(() => {
 })
 
 const sendButton = () => container.querySelector<HTMLButtonElement>('.fl-send')!
+const box = (id: string) => container.querySelector<HTMLInputElement>(`input[data-target="${id}"]`)!
+const workbookBox = (id: string) => container.querySelector<HTMLInputElement>(`input[data-workbook="${id}"]`)!
+const button = (text: string) => [...container.querySelectorAll<HTMLButtonElement>('button')].find((x) => x.textContent === text)!
 const flush = () => act(async () => {})
+const render = (docs: LoadedDocument[], selected: Set<string>, orgs = organisms) =>
+  act(() => root.render(<SendToFlame docs={docs} selected={selected} proteinInfo={{}} organisms={orgs} config={config} />))
+const fakeTab = () => ({ closed: false, opener: {}, location: { href: '' }, close: vi.fn(), document: document.implementation.createHTMLDocument() })
 
 describe('SendToFlame', () => {
-  it('shows the Flame logo and explains that Flame does the enrichment', () => {
-    act(() => root.render(<SendToFlame docs={[a]} selected={new Set()} proteinInfo={{}} organisms={organisms} config={config} />))
-    expect(container.querySelector('img.fl-logo')!.getAttribute('src')).toBe('/flame-logo.png')
+  it('shows the small Flame logo and explains that Flame does the enrichment', () => {
+    render([a], new Set())
+    expect(container.querySelector('img.fl-logo')!.getAttribute('src')).toBe('/flame-logo-small.png')
+    expect(container.querySelector('img.fl-send-icon')!.getAttribute('src')).toBe('/flame-logo-small.png')
     expect(container.textContent).toContain('Flame 3.0')
-    expect(container.textContent).toContain('functional')
+    expect(container.textContent).toContain('performs the functional enrichment')
     expect(sendButton().disabled).toBe(true)
+    expect(container.querySelector('.fl-reason')!.textContent).toContain('Select genes/proteins')
   })
 
-  it('sends one list per document by default and opens the workspace in the pre-opened tab', async () => {
-    const tab = { closed: false, opener: {}, location: { href: '' }, close: vi.fn(), document: document.implementation.createHTMLDocument() }
+  it('lists every document with its selected-gene count and disables those without selected genes', () => {
+    render([a, b, book], new Set([refKey(MT_CO2)]))
+    expect(box('a').checked).toBe(true)
+    expect(box('a').disabled).toBe(false)
+    expect(box('a').closest('li')!.textContent).toContain('1 gene')
+    expect(box('b').disabled).toBe(true)
+    expect(box('b').checked).toBe(false)
+    expect(box('b').closest('li')!.textContent).toContain('0 genes')
+    expect(workbookBox('w').disabled).toBe(true)
+  })
+
+  it('sends one list per ticked document in ONE call and opens the workspace in the pre-opened tab', async () => {
+    const tab = fakeTab()
     const open = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window)
-    sendMock.mockResolvedValue({ url: 'https://flame-enricher.org/w/abc', workspace: 'abc', lists: [{ name: 'one.pdf', size: 2 }] })
-    const selected = new Set([refKey(TP53), refKey(MT_CO2)])
-    act(() => root.render(<SendToFlame docs={[a, b]} selected={selected} proteinInfo={{}} organisms={organisms} config={config} />))
-    expect(container.textContent).toContain('2 selected genes/proteins will be sent in 2 lists')
+    sendMock.mockResolvedValue({ url: 'https://flame-enrich.org/w/abc', workspace: 'abc', lists: [{ name: 'one.pdf', size: 2 }] })
+    render([a, b], new Set([refKey(TP53), refKey(MT_CO2)]))
+    expect(sendButton().textContent).toContain('Send 2 lists to Flame')
 
     act(() => sendButton().click())
     expect(open).toHaveBeenCalledTimes(1) // synchronously, inside the click
     await flush()
+    expect(sendMock).toHaveBeenCalledTimes(1)
     expect(sendMock).toHaveBeenCalledWith({
       organism: 9606,
       lists: [
@@ -68,44 +105,130 @@ describe('SendToFlame', () => {
         { name: 'two.pdf', genes: [TP53.id] },
       ],
     })
-    expect(tab.location.href).toBe('https://flame-enricher.org/w/abc')
+    expect(tab.location.href).toBe('https://flame-enrich.org/w/abc')
     expect(tab.opener).toBeNull()
-    expect(container.querySelector('.fl-result a')!.getAttribute('href')).toBe('https://flame-enricher.org/w/abc')
+    expect(container.querySelector('.fl-result a')!.getAttribute('href')).toBe('https://flame-enrich.org/w/abc')
   })
 
-  it('sends one merged list when chosen', async () => {
+  it('makes one target per sheet; the workbook checkbox toggles its sheets', async () => {
     vi.spyOn(window, 'open').mockReturnValue(null)
-    sendMock.mockResolvedValue({ url: 'https://flame-enricher.org/w/x', workspace: 'x', lists: [] })
-    act(() => root.render(<SendToFlame docs={[a, b]} selected={new Set([refKey(TP53)])} proteinInfo={{}} organisms={organisms} config={config} />))
-    act(() => container.querySelectorAll<HTMLInputElement>('input[type=radio]')[1].click())
+    sendMock.mockResolvedValue({ url: 'https://flame-enrich.org/w/x', workspace: 'x', lists: [] })
+    render([book, b], new Set([refKey(TP53), refKey(PTGS2)]))
+    expect(box('w#0').getAttribute('aria-label')).toBe('book.xlsx › Up')
+    expect(box('w#2').disabled).toBe(true) // the empty sheet
+    expect(workbookBox('w').checked).toBe(true)
+
+    act(() => box('w#0').click())
+    expect(workbookBox('w').checked).toBe(false)
+    expect(workbookBox('w').indeterminate).toBe(true)
+
+    act(() => workbookBox('w').click()) // partly ticked → tick all sheets
+    expect(box('w#0').checked).toBe(true)
+    expect(box('w#1').checked).toBe(true)
+    act(() => workbookBox('w').click()) // all ticked → untick all sheets
+    expect(box('w#0').checked).toBe(false)
+    expect(box('w#1').checked).toBe(false)
+    act(() => workbookBox('w').click())
+
+    expect(sendButton().textContent).toContain('Send 3 lists to Flame')
     act(() => sendButton().click())
     await flush()
-    expect(sendMock.mock.calls[0][0].lists).toEqual([{ name: 'OnTheFly selection', genes: [TP53.id] }])
+    expect(sendMock.mock.calls[0][0].lists).toEqual([
+      { name: 'book.xlsx › Up', genes: [TP53.id] },
+      { name: 'book.xlsx › Down', genes: [PTGS2.id] },
+      { name: 'two.pdf', genes: [TP53.id] },
+    ])
+  })
+
+  it('selects all / none and sends one merged list when chosen', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null)
+    sendMock.mockResolvedValue({ url: 'https://flame-enrich.org/w/x', workspace: 'x', lists: [] })
+    render([a, b], new Set([refKey(TP53), refKey(PTGS2)]))
+    act(() => button('Select none').click())
+    expect(box('a').checked).toBe(false)
+    expect(sendButton().disabled).toBe(true)
+    expect(container.querySelector('.fl-reason')!.textContent).toContain('Tick at least one')
+    act(() => button('Select all').click())
+    expect(box('a').checked && box('b').checked).toBe(true)
+
+    act(() => container.querySelectorAll<HTMLInputElement>('input[type=radio]')[1].click())
+    expect(sendButton().textContent).toContain('Send merged list')
+    act(() => sendButton().click())
+    await flush()
+    expect(sendMock).toHaveBeenCalledTimes(1)
+    expect(sendMock.mock.calls[0][0].lists).toEqual([{ name: 'OnTheFly selection', genes: [TP53.id, PTGS2.id] }])
+  })
+
+  it('clears the previous result when the ticked documents or the mode change', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null)
+    sendMock.mockResolvedValue({ url: 'https://flame-enrich.org/w/x', workspace: 'x', lists: [] })
+    const selected = new Set([refKey(TP53)])
+    render([a, b], selected)
+    act(() => sendButton().click())
+    await flush()
+    expect(container.querySelector('.fl-result')).not.toBeNull()
+    act(() => box('b').click())
+    expect(container.querySelector('.fl-result')).toBeNull()
+
+    act(() => sendButton().click())
+    await flush()
+    expect(container.querySelector('.fl-result')).not.toBeNull()
+    act(() => container.querySelectorAll<HTMLInputElement>('input[type=radio]')[1].click())
+    expect(container.querySelector('.fl-result')).toBeNull()
+
+    act(() => sendButton().click())
+    await flush()
+    render([a, b], new Set([refKey(TP53), refKey(PTGS2)]))
+    expect(container.querySelector('.fl-result')).toBeNull()
   })
 
   it('closes the tab and shows the server message on error', async () => {
-    const tab = { closed: false, opener: {}, location: { href: '' }, close: vi.fn(), document: document.implementation.createHTMLDocument() }
+    const tab = fakeTab()
     vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window)
     sendMock.mockRejectedValue(new ApiError(502, 'Flame is unreachable.'))
-    act(() => root.render(<SendToFlame docs={[a]} selected={new Set([refKey(TP53)])} proteinInfo={{}} organisms={organisms} config={config} />))
+    render([a], new Set([refKey(TP53)]))
     act(() => sendButton().click())
     await flush()
     expect(tab.close).toHaveBeenCalled()
     expect(container.querySelector('[role=alert]')!.textContent).toBe('Flame is unreachable.')
   })
 
-  it('disables sending for organisms Flame does not support and offers a choice when organisms differ', () => {
-    const selected = new Set([refKey(TP53), refKey({ type: 4932, id: 'YER095W' })])
-    act(() => root.render(<SendToFlame docs={[yeast, { ...yeast, info: { ...yeast.info, id: 'y2', name: 'yeast2.pdf' } }, a]} selected={selected} proteinInfo={{}} organisms={organisms} config={config} />))
+  it('groups documents by organism and refuses to send mixed organisms', () => {
+    render([a, mouse], new Set([refKey(TP53), refKey(MOUSE_TRP53)]))
     expect(container.textContent).toContain('annotated with different organisms')
-    expect(sendButton().disabled).toBe(true)
-    expect(container.textContent).toContain('Flame 3.0 does not support Saccharomyces cerevisiae')
-    const select = container.querySelector('select')!
-    act(() => {
-      select.value = '9606'
-      select.dispatchEvent(new Event('change', { bubbles: true }))
-    })
+    expect(container.querySelectorAll('.fl-group')).toHaveLength(2)
+    // Only one organism is ticked by default.
+    expect(box('a').checked).toBe(true)
+    expect(box('m').checked).toBe(false)
     expect(sendButton().disabled).toBe(false)
-    expect(container.textContent).toContain('1 other selected gene is not in a document annotated with this organism')
+
+    act(() => box('m').click())
+    expect(sendButton().disabled).toBe(true)
+    expect(container.querySelector('.fl-warn')!.textContent).toContain('Flame analyses one organism at a time')
+
+    act(() => [...container.querySelectorAll<HTMLButtonElement>('.fl-group button')][1].click()) // Select only mouse
+    expect(box('a').checked).toBe(false)
+    expect(box('m').checked).toBe(true)
+    expect(sendButton().disabled).toBe(false)
+    expect(container.textContent).toContain('1 other selected gene is not in the ticked documents/sheets')
+  })
+
+  it('disables sending for organisms Flame does not support and for custom taxids, with the reason', () => {
+    render([yeast], new Set([refKey(YEAST_RAD51)]))
+    expect(sendButton().disabled).toBe(true)
+    expect(container.querySelector('.fl-warn')!.textContent).toContain('Flame 3.0 does not support Saccharomyces cerevisiae')
+
+    render([custom], new Set([refKey({ type: 123456, id: 'GX1' })]))
+    expect(sendButton().disabled).toBe(true)
+    expect(container.querySelector('.fl-warn')!.textContent).toContain('custom organism (taxid 123456)')
+  })
+
+  it('explains Flame’s list limit before sending', () => {
+    const docs = Array.from({ length: 11 }, (_, i) => makeDoc(`d${i}`, ['TP53'], { TP53: 'p' }, { p: [TP53] }, { name: `doc${i}.pdf` }))
+    render(docs, new Set([refKey(TP53)]))
+    expect(sendButton().disabled).toBe(true)
+    expect(container.querySelector('.fl-warn')!.textContent).toContain('at most 10 lists')
+    act(() => container.querySelectorAll<HTMLInputElement>('input[type=radio]')[1].click())
+    expect(sendButton().disabled).toBe(false)
   })
 })

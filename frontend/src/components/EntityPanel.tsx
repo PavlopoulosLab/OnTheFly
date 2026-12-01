@@ -1,13 +1,16 @@
 import SendToFlame from '../flame/SendToFlame'
 import EntityTable from '../tables/EntityTable'
 import type { Mention } from '../tables/grouping'
-import type { AppConfig, LoadedDocument, Organism, ProteinInfo, SelectionProps } from '../types'
+import type { AppConfig, DocumentSection, LoadedDocument, Organism, ProteinInfo, SelectionProps } from '../types'
+import { effectiveScope as resolveScope, type EntityScope } from './sheets'
 
-export type EntityScope = 'document' | 'all'
+export type { EntityScope } from './sheets'
 
 interface EntityPanelProps extends SelectionProps {
   docs: LoadedDocument[]
   activeDocId: string | null
+  /** Sheet shown in the viewer for the active document (null: whole document). */
+  activeSection: DocumentSection | null
   scope: EntityScope
   onScope: (scope: EntityScope) => void
   proteinInfo: Record<string, ProteinInfo>
@@ -16,10 +19,11 @@ interface EntityPanelProps extends SelectionProps {
   config: AppConfig | null
 }
 
-/** Right-hand panel: scope toggle, entity table and the "Send to Flame" panel. */
+/** Right-hand panel: scope toggle (this sheet / this document / all documents), entity table and "Send to Flame". */
 export default function EntityPanel({
   docs,
   activeDocId,
+  activeSection,
   scope,
   onScope,
   selected,
@@ -31,17 +35,25 @@ export default function EntityPanel({
 }: EntityPanelProps) {
   const annotated = docs.filter((d) => d.annotation)
   const activeDoc = docs.find((d) => d.info.id === activeDocId)
-  // With a single document the scope makes no difference; show it without the Documents column.
-  const effectiveScope: EntityScope = (scope === 'document' || docs.length === 1) && activeDoc ? 'document' : 'all'
-  const scopeDocId = effectiveScope === 'document' ? activeDocId : null
+  // With a single document "all" makes no difference; it is shown as "This document" (no Documents column).
+  const effectiveScope = resolveScope(scope, docs.length, !!activeDoc, activeSection)
+  const scopeDocId = effectiveScope === 'all' ? null : activeDocId
+  const scopeSection = effectiveScope === 'sheet' ? activeSection : null
+  const showScope = docs.length > 1 || !!activeSection
   const anyAnnotating = docs.some((d) => d.status === 'annotating' || (d.status === 'ready' && !d.pageTexts))
 
   return (
     <div className="entity-panel-inner">
       <div className="panel-head">
         <h2 className="panel-title">Entities</h2>
-        {docs.length > 1 && (
+        {showScope && (
           <div className="segmented" role="radiogroup" aria-label="Show entities of">
+            {activeSection && (
+              <label className={effectiveScope === 'sheet' ? 'is-checked' : ''} title={`Only the sheet “${activeSection.name}”`}>
+                <input type="radio" name="entity-scope" checked={effectiveScope === 'sheet'} onChange={() => onScope('sheet')} />
+                This sheet
+              </label>
+            )}
             <label className={effectiveScope === 'document' ? 'is-checked' : ''}>
               <input
                 type="radio"
@@ -52,10 +64,12 @@ export default function EntityPanel({
               />
               This document
             </label>
-            <label className={effectiveScope === 'all' ? 'is-checked' : ''}>
-              <input type="radio" name="entity-scope" checked={effectiveScope === 'all'} onChange={() => onScope('all')} />
-              All documents
-            </label>
+            {docs.length > 1 && (
+              <label className={effectiveScope === 'all' ? 'is-checked' : ''}>
+                <input type="radio" name="entity-scope" checked={effectiveScope === 'all'} onChange={() => onScope('all')} />
+                All documents
+              </label>
+            )}
           </div>
         )}
       </div>
@@ -72,7 +86,7 @@ export default function EntityPanel({
         </div>
       ) : (
         <>
-          {effectiveScope === 'document' && activeDoc && !activeDoc.annotation ? (
+          {effectiveScope !== 'all' && activeDoc && !activeDoc.annotation ? (
             <div className="empty-state compact">
               <p>
                 {activeDoc.status === 'error'
@@ -87,6 +101,7 @@ export default function EntityPanel({
             <EntityTable
               docs={docs}
               scopeDocId={scopeDocId}
+              scopeSection={scopeSection}
               proteinInfo={proteinInfo}
               onFocusMention={onFocusMention}
               selected={selected}

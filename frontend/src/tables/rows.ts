@@ -2,13 +2,18 @@
 
 import { CATEGORY_BY_KEY, categoryOf, isGene } from '../categories'
 import { displayId } from '../links'
-import type { CategoryKey, EntityRef, LoadedDocument, ProteinInfo, RefKey } from '../types'
+import { sectionForPage, targetName } from '../sections'
+import type { CategoryKey, DocumentInfo, DocumentSection, EntityRef, LoadedDocument, ProteinInfo, RefKey } from '../types'
 import { refKey } from '../types'
 import type { EntityGroup } from './grouping'
-import { alsoFoundUnambiguously, mentionsPerDocument } from './grouping'
+import { alsoFoundUnambiguously } from './grouping'
 
+/** Mentions of a row in one document, or in one worksheet of a spreadsheet. */
 export interface DocCount {
   docId: string
+  /** The worksheet, for spreadsheet mentions; null otherwise. */
+  section: DocumentSection | null
+  /** targetName(info, section): "file.pdf" or "file.xlsx › Sheet1". */
   name: string
   count: number
 }
@@ -43,18 +48,34 @@ export function candidateName(ref: EntityRef, proteinInfo: Record<string, Protei
   return isGene(ref) ? proteinInfo[ref.id]?.name || undefined : undefined
 }
 
+/**
+ * Mention counts of a group per document and, within a spreadsheet, per worksheet ("file.xlsx › Sheet1"),
+ * in order of first mention (mentions are in document order, so sheets come in workbook order).
+ */
+export function mentionsPerTarget(group: EntityGroup, infos: ReadonlyMap<string, DocumentInfo>): DocCount[] {
+  const out = new Map<string, DocCount>()
+  for (const m of group.mentions) {
+    const info = infos.get(m.docId)
+    const section = info ? sectionForPage(info, m.page) : null
+    const key = section ? `${m.docId}\u0000${section.firstPage}` : m.docId
+    const entry = out.get(key)
+    if (entry) entry.count++
+    else out.set(key, { docId: m.docId, section, name: info ? targetName(info, section) : m.docId, count: 1 })
+  }
+  return [...out.values()]
+}
+
 export function buildRows(
   groups: EntityGroup[],
   docs: LoadedDocument[],
   proteinInfo: Record<string, ProteinInfo>,
 ): EntityRow[] {
-  const docNames = new Map(docs.map((d) => [d.info.id, d.info.name]))
+  const infos = new Map(docs.map((d) => [d.info.id, d.info]))
   const also = alsoFoundUnambiguously(groups)
   return groups.map((group) => {
     const topSurface = group.surfaces[0]?.text ?? ''
     const name = (!group.ambiguous && candidateName(group.candidates[0], proteinInfo)) || topSurface
-    const perDoc = mentionsPerDocument(group)
-    const docCounts = group.docIds.map((docId) => ({ docId, name: docNames.get(docId) ?? docId, count: perDoc.get(docId) ?? 0 }))
+    const docCounts = mentionsPerTarget(group, infos)
     const categoryLabel = group.categories.map((c) => CATEGORY_BY_KEY[c].label).join(' / ')
     const identifier = group.candidates.map(displayId).join(', ')
     const searchText = [
@@ -105,7 +126,7 @@ export function sortRows(rows: EntityRow[], { key, dir }: SortState): EntityRow[
       case 'mentions':
         return a.mentionCount - b.mentionCount
       case 'documents':
-        return a.docCounts.length - b.docCounts.length
+        return a.docCounts.length - b.docCounts.length || a.mentionCount - b.mentionCount
     }
   }
   return [...rows].sort(
@@ -165,14 +186,14 @@ export function rowsToCsv(
   return lines.join('\r\n') + '\r\n'
 }
 
-/** Keys that "Select all" turns on for the given rows. */
+/** Keys that "Select all" turns on for the given rows (distinct, in row order). */
 export function selectAllKeys(rows: EntityRow[], shown: ReadonlySet<CategoryKey>, includeAmbiguous: boolean): RefKey[] {
-  const keys: RefKey[] = []
+  const keys = new Set<RefKey>()
   for (const r of rows) {
-    if (!r.group.ambiguous) keys.push(r.group.id)
-    else if (includeAmbiguous) keys.push(...shownCandidates(r, shown).map(refKey))
+    if (!r.group.ambiguous) keys.add(r.group.id)
+    else if (includeAmbiguous) for (const c of shownCandidates(r, shown)) keys.add(refKey(c))
   }
-  return keys
+  return [...keys]
 }
 
 /** Every selectable key in the given rows (what "Select none" turns off). */

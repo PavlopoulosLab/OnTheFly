@@ -2,14 +2,15 @@
 
 All functions here are blocking; the API runs them in a worker thread. External tools are started with
 argument lists (never a shell), inside the document's own directory, using fixed file names
-(original.<ext>, document.pdf), with a timeout.
+(original.<ext>, document.pdf), with a timeout. Parsing of PDFs (pypdf) and spreadsheets (calamine)
+runs in a separate, memory-limited process too (worker.py), since crafted files can make either
+use a lot of memory or time.
 """
 
 from __future__ import annotations
 
 import codecs
-import csv
-import io
+import json
 import logging
 import os
 import re
@@ -17,18 +18,27 @@ import shutil
 import signal
 import struct
 import subprocess
+import sys
 import tempfile
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from xml.dom import minidom
-from xml.parsers.expat import ExpatError
 
-from fpdf import FPDF
-from fpdf.fonts import FontFace
-from pypdf import PdfReader
+from pypdf import PdfReader, apply_configuration
 from pypdf.errors import PdfReadError
 
-from .config import EXTENSION_FORMATS, FONTS_DIR, Converters
+from .config import BACKEND_DIR, EXTENSION_FORMATS, Converters
+from .render import (  # noqa: F401  (re-exported: used by tests and older imports)
+    MAX_RENDER_PAGES,
+    MAX_TABLE_CELLS,
+    MAX_TABLE_COLUMNS,
+    MAX_TEXT_CHARS,
+    parse_table,
+    pretty_xml,
+    render_table_pdf,
+    render_text_pdf,
+    render_xml_pdf,
+)
 
 log = logging.getLogger(__name__)
 
@@ -36,12 +46,34 @@ PDF_NAME = "document.pdf"
 
 OCR_WARNING = "OCR was used: recognition errors are possible."
 
-# Rendering caps for the pure-Python text renderer (fpdf2 does about 300 text pages per second).
-MAX_TEXT_CHARS = 3_000_000
-MAX_TABLE_CELLS = 60_000
-MAX_TABLE_COLUMNS_PER_BAND = 14
-MAX_CELL_LINES = 12
 LOW_DPI = 150
+
+# PDFs: OnTheFly annotates at most this many pages (see main.MAX_PAGES).
+MAX_PDF_PAGES = 5_000
+# The text-layer check looks at the first pages only, and stops early once it has seen enough text.
+INSPECT_SAMPLE_PAGES = 20
+INSPECT_MAX_CHARS = 2_000_000
+INSPECT_TIMEOUT_S = 60
+# Conservative pypdf limits for untrusted PDFs (pypdf's defaults are 75 MB per stream).
+PYPDF_LIMITS = dict(
+    maximum_declared_stream_length=50_000_000,
+    array_based_stream_maximum_output_length=20_000_000,
+    jbig2_maximum_output_length=20_000_000,
+    lzw_maximum_output_length=20_000_000,
+    run_length_maximum_output_length=20_000_000,
+    zlib_maximum_output_length=20_000_000,
+    brotli_maximum_output_length=20_000_000,
+    image_maximum_buffer_size=20_000_000,
+    stream_decoding_work_maximum_length=100_000_000,
+    xmp_maximum_input_length=1_000_000,
+)
+
+# Zip-based formats (.docx .xlsx .xlsm .odt .ods): refuse archives that unpack to huge sizes.
+MAX_UNZIPPED_BYTES = 300 * 1024 * 1024
+MAX_ZIP_ENTRIES = 10_000
+_ZIP_FORMATS = (".docx", ".xlsx", ".xlsm", ".odt", ".ods")
+
+SPREADSHEET_TIMEOUT_S = 120
 
 
 class ConversionError(Exception):
@@ -58,6 +90,8 @@ class ConversionResult:
     pdf_path: Path
     source_format: str
     warnings: list[str] = field(default_factory=list)
+    # Worksheets of a spreadsheet: [{"name", "firstPage", "lastPage"}] (0-based, inclusive).
+    sections: list[dict] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -73,13 +107,13 @@ def _looks_like(ext: str, head: bytes) -> bool:
     stripped = head.lstrip(b"\xef\xbb\xbf \t\r\n")
     if ext == ".pdf":
         return b"%PDF-" in head[:1024]
-    if ext in (".docx", ".xlsx", ".odt", ".ods"):
+    if ext in _ZIP_FORMATS:
         return head.startswith(_ZIP)
     if ext == ".doc":
-        # Old Word files; Word also saves RTF/HTML under .doc, which LibreOffice opens fine.
-        return head.startswith(_OLE) or stripped.startswith((b"{\\rtf", b"<"))
+        # Old Word files; Word also saves RTF under .doc. HTML saved as .doc is refused (check_content).
+        return head.startswith(_OLE) or stripped.startswith(b"{\\rtf")
     if ext == ".xls":
-        return head.startswith(_OLE) or stripped.startswith(b"<")  # BIFF or Excel XML/HTML
+        return head.startswith(_OLE)  # BIFF; calamine reads neither Excel's HTML nor its 2003 XML
     if ext == ".rtf":
         return stripped.startswith(b"{\\rtf")
     if ext == ".png":
@@ -125,16 +159,48 @@ def _utf16_without_bom(head: bytes) -> str | None:
     return None
 
 
+def _looks_like_markup(head: bytes) -> bool:
+    """HTML, XML or MHTML (web archive) content, also in UTF-16."""
+    encoding = "utf-16" if head.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)) else _utf16_without_bom(head)
+    if encoding:
+        text = head[: len(head) // 2 * 2].decode(encoding, errors="ignore")
+        stripped = text.lstrip("\ufeff \t\r\n").lower().encode("utf-8", "ignore")
+    else:
+        stripped = head.lstrip(b"\xef\xbb\xbf \t\r\n").lower()
+    return stripped.startswith((b"<", b"mime-version"))
+
+
 def check_content(path: Path, ext: str) -> None:
     """Raise ConversionError 415/422 when the file is empty or its content does not match the extension."""
     with path.open("rb") as fh:
         head = fh.read(8192)
     if not head:
         raise ConversionError(422, "The file is empty.")
+    if ext in (".doc", ".xls") and not head.startswith(_OLE) and _looks_like_markup(head):
+        # Web pages saved under an Office name. LibreOffice would fetch the resources they link to.
+        kind, fix = ("Word", ".docx") if ext == ".doc" else ("Excel", ".xlsx")
+        raise ConversionError(
+            415,
+            f"This {ext} file is really a web page (HTML/XML saved with a {kind} name), which OnTheFly does not "
+            f"open. Open it in {kind} or LibreOffice and save it as {fix} or PDF.",
+        )
     if not _looks_like(ext, head):
         raise ConversionError(
             415, f"The file's content does not look like a {ext} file. Check that it is not damaged or misnamed."
         )
+    if ext in _ZIP_FORMATS:
+        _check_zip(path, ext)
+
+
+def _check_zip(path: Path, ext: str) -> None:
+    """Refuse damaged archives and zip bombs before any parser unpacks them."""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            entries = archive.infolist()
+    except (zipfile.BadZipFile, OSError, ValueError):
+        raise ConversionError(422, f"The {ext} file is damaged and cannot be opened.") from None
+    if len(entries) > MAX_ZIP_ENTRIES or sum(e.file_size for e in entries) > MAX_UNZIPPED_BYTES:
+        raise ConversionError(422, f"The {ext} file unpacks to too much data to be processed.")
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -168,193 +234,6 @@ def decode_text(data: bytes) -> str:
             text = data.decode("latin-1")
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     return _BAD_CONTROLS.sub("", text)
-
-
-# ---------------------------------------------------------------------------------------------------
-# Pure-Python rendering (fpdf2 + bundled DejaVu fonts)
-# ---------------------------------------------------------------------------------------------------
-
-SANS = "DejaVuSans"
-MONO = "DejaVuSansMono"
-_MARGIN = 15  # mm
-
-
-def _new_pdf() -> FPDF:
-    pdf = FPDF(unit="mm", format="A4")
-    pdf.add_font(SANS, "", str(FONTS_DIR / "DejaVuSans.ttf"))
-    pdf.add_font(SANS, "B", str(FONTS_DIR / "DejaVuSans-Bold.ttf"))
-    pdf.add_font(MONO, "", str(FONTS_DIR / "DejaVuSansMono.ttf"))
-    pdf.set_margins(_MARGIN, _MARGIN, _MARGIN)
-    pdf.set_auto_page_break(True, margin=_MARGIN)
-    pdf.set_creator("OnTheFly 3.0")
-    return pdf
-
-
-def _cap_text(text: str, warnings: list[str]) -> str:
-    if len(text) > MAX_TEXT_CHARS:
-        warnings.append(
-            f"The text is very long; only the first {MAX_TEXT_CHARS:,} characters are shown and annotated."
-        )
-        cut = text.rfind("\n", 0, MAX_TEXT_CHARS)
-        text = text[: cut if cut > MAX_TEXT_CHARS // 2 else MAX_TEXT_CHARS]
-    return text
-
-
-def _is_preformatted(text: str) -> bool:
-    """Whether a plain text depends on character alignment (columns, tabs, ASCII art) -> monospace."""
-    lines = [ln for ln in text.split("\n")[:2000] if ln.strip()]
-    if not lines:
-        return False
-    aligned = sum(1 for ln in lines if "\t" in ln or re.search(r"\S {3,}\S", ln) or ln.startswith("    "))
-    return aligned / len(lines) >= 0.2
-
-
-def _write_lines(pdf: FPDF, text: str, mono: bool) -> None:
-    """Write text with wrapping; form feeds start a new page."""
-    font, size = (MONO, 9.5) if mono else (SANS, 10.5)
-    line_height = size * 0.3528 * 1.35  # pt -> mm, with leading
-    for segment in text.split("\f"):
-        pdf.add_page()
-        pdf.set_font(font, size=size)
-        if mono:
-            segment = segment.expandtabs(8)
-        if segment:
-            # align="L": justified text would stretch word spacing in pdf.js's text layer.
-            pdf.multi_cell(0, line_height, segment, align="L", new_x="LMARGIN", new_y="NEXT")
-
-
-def render_text_pdf(text: str, out: Path, mono: bool | None = None) -> list[str]:
-    """Render plain text to a PDF. Monospace when the layout depends on alignment."""
-    warnings: list[str] = []
-    text = _cap_text(text, warnings)
-    pdf = _new_pdf()
-    _write_lines(pdf, text, _is_preformatted(text) if mono is None else mono)
-    pdf.output(str(out))
-    return warnings
-
-
-def pretty_xml(text: str) -> tuple[str, bool]:
-    """Pretty-print XML (2-space indent, prefixes and comments kept). Returns (text, well_formed)."""
-    try:
-        dom = minidom.parseString(text.encode("utf-8"))
-    except (ExpatError, ValueError):
-        return text, False
-
-    def strip_blank(node) -> None:
-        for child in list(node.childNodes):
-            if child.nodeType == child.TEXT_NODE and not child.data.strip():
-                node.removeChild(child)
-            elif child.hasChildNodes():
-                strip_blank(child)
-
-    strip_blank(dom)
-    pretty = dom.toprettyxml(indent="  ")
-    declaration = re.match(r"\s*(<\?xml[^>]*\?>)", text)
-    lines = pretty.split("\n")
-    if lines and lines[0].startswith("<?xml"):
-        lines[0] = declaration.group(1) if declaration else ""
-    return "\n".join(ln for ln in lines if ln.strip()), True
-
-
-def render_xml_pdf(text: str, out: Path) -> list[str]:
-    pretty, ok = pretty_xml(text)
-    warnings = [] if ok else ["The XML is not well-formed; it is shown as plain text."]
-    warnings += render_text_pdf(pretty, out, mono=True)
-    return warnings
-
-
-def _sniff_delimiter(text: str, ext: str) -> str:
-    if ext == ".tsv":
-        return "\t"
-    sample = text[:20000]
-    try:
-        return csv.Sniffer().sniff(sample, delimiters=",;\t|").delimiter
-    except csv.Error:
-        return ","
-
-
-def parse_table(text: str, ext: str) -> list[list[str]]:
-    csv.field_size_limit(16 * 1024 * 1024)
-    reader = csv.reader(io.StringIO(text), delimiter=_sniff_delimiter(text, ext))
-    rows = [[cell.strip() for cell in row] for row in reader]
-    while rows and not any(rows[-1]):
-        rows.pop()
-    return rows
-
-
-def _font_size_for(columns: int) -> float:
-    return 9 if columns <= 6 else 8 if columns <= 10 else 7
-
-
-def render_table_pdf(text: str, ext: str, out: Path) -> list[str]:
-    """Render CSV/TSV as a readable table: wrapped cells, header row repeated on every page,
-    landscape for wide tables, very wide tables split into bands of columns."""
-    warnings: list[str] = []
-    rows = parse_table(text, ext)
-    if not rows:
-        return render_text_pdf(text, out)
-    ncols = max(len(r) for r in rows)
-    if ncols == 1:
-        # Not really a table: show the lines as text.
-        return render_text_pdf("\n".join(r[0] if r else "" for r in rows), out)
-
-    max_rows = max(2, MAX_TABLE_CELLS // ncols)
-    if len(rows) > max_rows:
-        warnings.append(
-            f"The table is very large; only the first {max_rows - 1:,} of {len(rows) - 1:,} data rows are shown and annotated."
-        )
-        rows = rows[:max_rows]
-    rows = [r + [""] * (ncols - len(r)) for r in rows]
-
-    pdf = _new_pdf()
-    bands = [(s, min(s + MAX_TABLE_COLUMNS_PER_BAND, ncols)) for s in range(0, ncols, MAX_TABLE_COLUMNS_PER_BAND)]
-    for start, end in bands:
-        band_cols = end - start
-        landscape = band_cols > 5
-        pdf.add_page(orientation="L" if landscape else "P")
-        size = _font_size_for(band_cols)
-        pdf.set_font(SANS, size=size)
-        if len(bands) > 1:
-            pdf.set_font(SANS, "B", size=size)
-            pdf.cell(0, size * 0.6, f"Columns {start + 1}-{end} of {ncols}", new_x="LMARGIN", new_y="NEXT")
-            pdf.ln(1)
-            pdf.set_font(SANS, size=size)
-
-        # Column widths follow the typical (90th percentile, capped) content width, and are never
-        # narrower than the longest word of the header, so short columns stay narrow and headers unbroken.
-        usable = pdf.epw
-        desired = []
-        for c in range(start, end):
-            widths_mm = sorted(pdf.get_string_width(r[c][:80]) for r in rows[1:300]) or [0.0]
-            typical = min(widths_mm[int(len(widths_mm) * 0.9)], usable / 3)
-            pdf.set_font(SANS, "B", size=size)
-            header = max((pdf.get_string_width(w) for w in rows[0][c].split()), default=0.0)
-            pdf.set_font(SANS, size=size)
-            desired.append(max(typical, header, 6.0) + 2.5)
-        scale = usable / sum(desired)
-        widths = [w * scale for w in desired]
-        # Keep every row shorter than a page: limit each cell to MAX_CELL_LINES wrapped lines.
-        char_mm = size * 0.3528 * 0.55
-        limits = [max(8, int(w / char_mm) * MAX_CELL_LINES) for w in widths]
-
-        line_height = size * 0.3528 * 1.3
-        with pdf.table(
-            col_widths=tuple(widths),
-            width=usable,
-            first_row_as_headings=True,
-            line_height=line_height,
-            text_align="LEFT",
-            headings_style=FontFace(emphasis="BOLD", fill_color=(235, 235, 235)),
-            borders_layout="HORIZONTAL_LINES",
-            padding=0.8,
-        ) as table:
-            for r in rows:
-                row = table.row()
-                for c, limit in zip(range(start, end), limits):
-                    cell = r[c]
-                    row.cell(cell if len(cell) <= limit else cell[: limit - 1] + "…")
-    pdf.output(str(out))
-    return warnings
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -424,9 +303,11 @@ def _tiff_dpi(buf: bytes, base: int) -> float | None:
 # ---------------------------------------------------------------------------------------------------
 
 
-def _run(args: list[str], cwd: Path, timeout: int, what: str) -> subprocess.CompletedProcess:
+def _run(
+    args: list[str], cwd: Path, timeout: int, what: str, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess:
     """Run a converter in its own process group; kill the whole group on timeout."""
-    env = {**os.environ, "HOME": str(cwd)}  # keep tools from writing into the server user's home
+    env = {**(env or os.environ), "HOME": str(cwd)}  # keep tools from writing into the server user's home
     proc = subprocess.Popen(
         args,
         cwd=cwd,
@@ -448,16 +329,44 @@ def _run(args: list[str], cwd: Path, timeout: int, what: str) -> subprocess.Comp
     return subprocess.CompletedProcess(args, proc.returncode, out, err)
 
 
-def _last_line(data: bytes) -> str:
-    lines = [ln.strip() for ln in data.decode("utf-8", errors="replace").splitlines() if ln.strip()]
-    return lines[-1][:300] if lines else ""
+def _tail(data: bytes, limit: int = 2000) -> str:
+    return data.decode("utf-8", errors="replace")[-limit:].strip()
+
+
+def _log_failure(what: str, result: subprocess.CompletedProcess) -> None:
+    """Converter output is logged for the operator; it is never sent to clients (it contains paths)."""
+    log.warning(
+        "%s failed (exit %s): stderr=%r stdout=%r", what, result.returncode, _tail(result.stderr), _tail(result.stdout)
+    )
+
+
+def run_worker(task: str, args: list[str], cwd: Path, timeout: int, what: str) -> dict:
+    """Run a worker.py task in its own process; returns its result or raises ConversionError."""
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, [str(BACKEND_DIR), os.environ.get("PYTHONPATH")]))}
+    # -P: never import modules from the working directory (the document's directory).
+    cmd = [sys.executable, "-P", "-m", "onthefly.worker", task, *args]
+    result = _run(cmd, cwd, timeout, what, env=env)
+    lines = [ln for ln in result.stdout.decode("utf-8", errors="replace").splitlines() if ln.strip()]
+    try:
+        answer = json.loads(lines[-1]) if lines else None
+    except ValueError:
+        answer = None
+    if result.returncode != 0 or not isinstance(answer, dict):
+        _log_failure(f"worker task {task}", result)
+        raise ConversionError(422, f"{what} failed: the file is damaged or too large or complex to process.")
+    if not answer.get("ok"):
+        if answer.get("status") == 500:
+            _log_failure(f"worker task {task}", result)
+        elif result.stderr:
+            log.info("worker task %s: %s", task, _tail(result.stderr))
+        status = answer.get("status") if answer.get("status") in (413, 415, 422) else 422
+        raise ConversionError(status, str(answer.get("message") or f"{what} failed."))
+    return answer
 
 
 def _libreoffice(src: Path, doc_dir: Path, conv: Converters, timeout: int) -> Path:
     if not conv.soffice:
-        raise ConversionError(
-            503, "Office documents and spreadsheets need LibreOffice, which is not installed on this server."
-        )
+        raise ConversionError(503, "Office documents need LibreOffice, which is not installed on this server.")
     # A private profile per conversion: parallel conversions cannot share one, and no state is kept.
     with tempfile.TemporaryDirectory(prefix="lo-profile-", dir=doc_dir) as profile:
         args = [
@@ -477,10 +386,8 @@ def _libreoffice(src: Path, doc_dir: Path, conv: Converters, timeout: int) -> Pa
         result = _run(args, doc_dir, timeout, "LibreOffice")
     produced = doc_dir / (src.stem + ".pdf")
     if result.returncode != 0 or not produced.is_file() or produced.stat().st_size == 0:
-        detail = _last_line(result.stderr) or _last_line(result.stdout)
-        raise ConversionError(
-            422, "LibreOffice could not convert this file" + (f": {detail}" if detail else ". It may be damaged.")
-        )
+        _log_failure("LibreOffice", result)
+        raise ConversionError(422, "LibreOffice could not convert this file. It may be damaged or password-protected.")
     target = doc_dir / PDF_NAME
     produced.replace(target)
     return target
@@ -490,8 +397,8 @@ def _ocr(src_name: str, out_name: str, doc_dir: Path, conv: Converters, timeout:
     args = [conv.ocrmypdf, "--output-type", "pdf", "--quiet", *options, src_name, out_name]
     result = _run(args, doc_dir, timeout, "OCR")
     if result.returncode != 0 or not (doc_dir / out_name).is_file():
-        detail = _last_line(result.stderr)
-        raise ConversionError(422, "OCR failed" + (f": {detail}" if detail else "."))
+        _log_failure("OCRmyPDF", result)
+        raise ConversionError(422, "OCR failed: the image or scan could not be read.")
 
 
 def _ghostscript(src: Path, doc_dir: Path, conv: Converters, timeout: int) -> Path:
@@ -504,8 +411,8 @@ def _ghostscript(src: Path, doc_dir: Path, conv: Converters, timeout: int) -> Pa
     result = _run(args, doc_dir, timeout, "Ghostscript")
     target = doc_dir / PDF_NAME
     if result.returncode != 0 or not target.is_file() or target.stat().st_size == 0:
-        detail = _last_line(result.stderr) or _last_line(result.stdout)
-        raise ConversionError(422, "Ghostscript could not convert this file" + (f": {detail}" if detail else "."))
+        _log_failure("Ghostscript", result)
+        raise ConversionError(422, "Ghostscript could not convert this file. It may be damaged.")
     return target
 
 
@@ -521,8 +428,17 @@ class PdfCheck:
     warnings: list[str]
 
 
-def inspect_pdf(path: Path, sample_pages: int = 20) -> PdfCheck:
-    """Validate a PDF with pypdf. Raises ConversionError 422 for damaged or password-protected files."""
+def inspect_pdf(path: Path, sample_pages: int = INSPECT_SAMPLE_PAGES) -> PdfCheck:
+    """Validate a PDF with pypdf. Raises ConversionError 422 for damaged, password-protected or huge files.
+
+    Runs with conservative decompression limits, looks at the first `sample_pages` pages only and stops
+    extracting once enough text was seen. Call it through check_pdf (separate process with a timeout).
+    """
+    with apply_configuration(**PYPDF_LIMITS):
+        return _inspect_pdf(path, sample_pages)
+
+
+def _inspect_pdf(path: Path, sample_pages: int) -> PdfCheck:
     warnings: list[str] = []
     try:
         reader = PdfReader(str(path), strict=False)
@@ -540,26 +456,45 @@ def inspect_pdf(path: Path, sample_pages: int = 20) -> PdfCheck:
         pages = len(reader.pages)
     except ConversionError:
         raise
-    except (PdfReadError, ValueError, KeyError, TypeError, OSError, struct.error, AttributeError) as exc:
+    except (PdfReadError, ValueError, KeyError, TypeError, OSError, struct.error, AttributeError, RecursionError) as exc:
         raise ConversionError(422, f"The PDF file is damaged and cannot be read ({exc.__class__.__name__}).") from exc
     if pages == 0:
         raise ConversionError(422, "The PDF has no pages.")
+    if pages > MAX_PDF_PAGES:
+        raise ConversionError(
+            422, f"The PDF has {pages:,} pages; OnTheFly handles documents of at most {MAX_PDF_PAGES:,} pages."
+        )
 
-    chars = 0
+    chars = 0  # non-blank characters
+    extracted = 0  # all characters, to bound the work
     checked = 0
-    for page in reader.pages[:sample_pages]:
+    for index in range(min(pages, sample_pages)):
         checked += 1
         try:
-            chars += len(re.sub(r"\s", "", page.extract_text() or ""))
+            text = reader.pages[index].extract_text() or ""
         except Exception:  # text extraction problems are not fatal: pdf.js may still do better
             return PdfCheck(pages=pages, has_text=True, warnings=warnings)
+        extracted += len(text)
+        chars += len(re.sub(r"\s", "", text))
+        if chars >= 200 or extracted >= INSPECT_MAX_CHARS:
+            break
     has_text = chars >= 10 * checked or chars >= 200
     return PdfCheck(pages=pages, has_text=has_text, warnings=warnings)
 
 
+def check_pdf(pdf: Path, doc_dir: Path, timeout: int) -> PdfCheck:
+    """inspect_pdf in a separate, memory-limited process with a wall-clock timeout."""
+    answer = run_worker("inspect-pdf", [pdf.name], doc_dir, min(timeout, INSPECT_TIMEOUT_S), "Checking the PDF")
+    return PdfCheck(
+        pages=int(answer.get("pages", -1)),
+        has_text=bool(answer.get("has_text", True)),
+        warnings=[str(w) for w in answer.get("warnings", [])],
+    )
+
+
 def _ensure_text_layer(pdf: Path, doc_dir: Path, conv: Converters, timeout: int, warnings: list[str]) -> Path:
     """Validate a PDF; when it has (almost) no text, OCR it if possible, otherwise warn."""
-    check = inspect_pdf(pdf)
+    check = check_pdf(pdf, doc_dir, timeout)
     warnings.extend(check.warnings)
     if check.has_text:
         return pdf
@@ -581,12 +516,25 @@ def _ensure_text_layer(pdf: Path, doc_dir: Path, conv: Converters, timeout: int,
     return pdf
 
 
+def _spreadsheet(src: Path, doc_dir: Path, timeout: int) -> tuple[list[str], list[dict]]:
+    """Render a workbook (sheets.py) in the worker; returns (warnings, sections)."""
+    answer = run_worker(
+        "spreadsheet", [src.name, PDF_NAME], doc_dir, min(timeout, SPREADSHEET_TIMEOUT_S), "Reading the spreadsheet"
+    )
+    sections = []
+    for item in answer.get("sections") or []:
+        sections.append({"name": str(item["name"]), "firstPage": int(item["firstPage"]), "lastPage": int(item["lastPage"])})
+    return [str(w) for w in answer.get("warnings", [])], sections
+
+
 # ---------------------------------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------------------------------
 
 
-def convert(src: Path, ext: str, doc_dir: Path, conv: Converters, timeout: int) -> ConversionResult:
+def convert(
+    src: Path, ext: str, doc_dir: Path, conv: Converters, timeout: int, max_pdf_bytes: int | None = None
+) -> ConversionResult:
     """Convert `src` (doc_dir/original.<ext>) to doc_dir/document.pdf."""
     source_format = EXTENSION_FORMATS.get(ext)
     if source_format is None:
@@ -594,17 +542,23 @@ def convert(src: Path, ext: str, doc_dir: Path, conv: Converters, timeout: int) 
     check_content(src, ext)
     target = doc_dir / PDF_NAME
     warnings: list[str] = []
+    sections: list[dict] = []
 
     if ext == ".pdf":
         shutil.copyfile(src, target)
         _ensure_text_layer(target, doc_dir, conv, timeout, warnings)
 
-    elif source_format in ("office", "table"):
+    elif source_format == "office":
         _libreoffice(src, doc_dir, conv, timeout)
+        _check_size(target, max_pdf_bytes)
         _ensure_text_layer(target, doc_dir, conv, timeout, warnings)
+
+    elif source_format == "table":
+        warnings, sections = _spreadsheet(src, doc_dir, timeout)
 
     elif source_format == "postscript":
         _ghostscript(src, doc_dir, conv, timeout)
+        _check_size(target, max_pdf_bytes)
         _ensure_text_layer(target, doc_dir, conv, timeout, warnings)
 
     elif source_format == "image":
@@ -621,7 +575,8 @@ def convert(src: Path, ext: str, doc_dir: Path, conv: Converters, timeout: int) 
         # OCRmyPDF refuses images without a resolution; assume a 300 dpi scan then.
         _ocr(src.name, PDF_NAME, doc_dir, conv, timeout, [] if dpi and dpi >= 10 else ["--image-dpi", "300"])
         warnings.append(OCR_WARNING)
-        inspect_pdf(target)
+        _check_size(target, max_pdf_bytes)
+        check_pdf(target, doc_dir, timeout)
 
     else:  # text, csv/tsv, xml
         text = decode_text(src.read_bytes())
@@ -636,4 +591,15 @@ def convert(src: Path, ext: str, doc_dir: Path, conv: Converters, timeout: int) 
 
     if not target.is_file():
         raise ConversionError(422, "The conversion produced no PDF.")
-    return ConversionResult(pdf_path=target, source_format=source_format, warnings=warnings)
+    _check_size(target, max_pdf_bytes)
+    return ConversionResult(pdf_path=target, source_format=source_format, warnings=warnings, sections=sections)
+
+
+def _check_size(pdf: Path, max_bytes: int | None) -> None:
+    if max_bytes is not None and pdf.is_file() and pdf.stat().st_size > max_bytes:
+        size_mb = pdf.stat().st_size / (1024 * 1024)
+        raise ConversionError(
+            422,
+            f"The converted document is too large ({size_mb:.0f} MB; at most {max_bytes // (1024 * 1024)} MB). "
+            "Split it into smaller files.",
+        )

@@ -16,22 +16,23 @@ export default function WelcomePanel({ config, busy }: { config: AppConfig | nul
           <h2>Find genes, chemicals, diseases and more in your documents</h2>
           <ol className="steps">
             <li>
-              <strong>Add a document</strong>: upload {config ? `up to ${config.maxFiles} files (${config.maxFileMB} MB each)` : 'files'},
-              paste text, or try one of the examples on the left.
+              <strong>Add documents</strong>: upload {config ? `up to ${config.maxFiles} files (${config.maxFileMB} MB each)` : 'files'},
+              paste text, or open one of the <em>Examples</em> on the left. Every file opens in its own tab; the sheets of
+              a spreadsheet get tabs of their own.
             </li>
             <li>
               <strong>Read it with highlights</strong>: the document keeps its layout; hover over a highlighted term for
               links to databases.
             </li>
             <li>
-              <strong>Review the entities</strong> in the sortable table on the right: duplicates and ambiguous matches are
-              grouped.
+              <strong>Review the entities</strong> on the right, all together or one tab per entity type: duplicates and
+              ambiguous matches are grouped.
             </li>
             <li className="steps-flame">
-              <img src={asset('flame-logo.png')} alt="" width={20} height={30} />
+              <img src={asset('flame-logo-small.png')} alt="" width={20} height={30} />
               <span>
-                <strong>Select genes and send them to Flame 3.0</strong>, which takes care of the functional enrichment
-                analysis.
+                <strong>Select genes and send them to Flame 3.0</strong> (from one or many documents at once), which
+                takes care of the functional enrichment analysis.
               </span>
             </li>
           </ol>

@@ -31,6 +31,11 @@ export interface EntityPopupHandle {
 const GAP = 6
 const MARGIN = 8
 
+/** Accessible name of a candidate's checkbox, e.g. "Select TP53 (ENSP00000269305)"; ambiguous matches have several. */
+export function selectLabel(name: string, ref: EntityRef): string {
+  return `Select ${name} (${displayId(ref)})`
+}
+
 /**
  * Hover card for one highlighted match: candidates with category, name, description, identifier,
  * database links and a selection checkbox each. Rendered in a portal with position: fixed and kept on
@@ -120,7 +125,12 @@ const EntityPopup = forwardRef<EntityPopupHandle, EntityPopupProps>(function Ent
                 </div>
               )}
               <label className="otf-popup-select">
-                <input type="checkbox" checked={selected.has(key)} onChange={(e) => onSelect([key], e.target.checked)} />
+                <input
+                  type="checkbox"
+                  checked={selected.has(key)}
+                  onChange={(e) => onSelect([key], e.target.checked)}
+                  aria-label={selectLabel(name, c)}
+                />
                 Select
               </label>
             </li>

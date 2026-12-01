@@ -9,7 +9,7 @@ dependencies = [
   "python-multipart==0.0.19",
   "httpx==0.28.1",
   "fpdf2==2.8.2",
-  "pypdf>=6.0",
+  "pypdf>=7.2,<8",
   "python-calamine==0.3.1",
 ]
 

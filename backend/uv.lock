@@ -339,7 +339,7 @@ requires-dist = [
     { name = "fastapi", specifier = "==0.115.6" },
     { name = "fpdf2", specifier = "==2.8.2" },
     { name = "httpx", specifier = "==0.28.1" },
-    { name = "pypdf", specifier = ">=6.0" },
+    { name = "pypdf", specifier = ">=7.2,<8" },
     { name = "python-calamine", specifier = "==0.3.1" },
     { name = "python-multipart", specifier = "==0.0.19" },
     { name = "uvicorn", extras = ["standard"], specifier = "==0.32.1" },

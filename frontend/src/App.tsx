@@ -1,18 +1,27 @@
-// Application shell. App owns all state: server config and organisms, loaded documents, annotation
-// settings, selection, protein names, legend visibility, entity-panel scope and focus requests.
+// Application shell. App owns all state: server config, organisms and examples, loaded documents and
+// their active sheets, annotation settings, selection, protein names, legend visibility, entity-panel
+// scope and focus requests.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as api from './api'
 import { DEFAULT_CATEGORIES, DEFAULT_TAXID } from './categories'
 import AnnotationOptions from './components/AnnotationOptions'
 import DocumentList, { type PendingUpload } from './components/DocumentList'
 import DocumentTabs, { panelId, tabId } from './components/DocumentTabs'
-import EntityPanel, { type EntityScope } from './components/EntityPanel'
-import { fetchExample, type ExampleFile } from './components/examples'
+import EntityPanel from './components/EntityPanel'
+import { checkExamples, parseExampleParam, stripExampleParam } from './components/examples'
 import { errorMessage, validateFiles, type RejectedFile } from './components/files'
 import Footer from './components/Footer'
 import Header, { DEFAULT_FLAME_URL } from './components/Header'
 import Legend from './components/Legend'
 import PasteText from './components/PasteText'
+import SheetTabs from './components/SheetTabs'
+import {
+  activeSectionOf,
+  pruneActiveSections,
+  sectionIndexForFocus,
+  type ActiveSections,
+  type EntityScope,
+} from './components/sheets'
 import UploadPanel from './components/UploadPanel'
 import WelcomePanel from './components/WelcomePanel'
 import {
@@ -29,12 +38,14 @@ import {
 import { useHashRoute } from './components/route'
 import About from './pages/About'
 import Help from './pages/Help'
+import { sectionsOf } from './sections'
 import type { Mention } from './tables/grouping'
 import type {
   AnnotateResponse,
   AppConfig,
   CategoryKey,
   DocumentInfo,
+  ExampleFile,
   LoadedDocument,
   Organism,
   ProteinInfo,
@@ -54,12 +65,12 @@ interface FocusRequest {
   target: { page: number; start: number; end: number; nonce: number }
 }
 
-interface QueuedUpload {
+/** A file to upload, or a bundled example to open (both end up as a new document). */
+type QueuedUpload = {
   localId: string
-  file: File
   /** Show the document as soon as it is ready (first file of a batch). */
   makeActive: boolean
-}
+} & ({ file: File; example?: undefined } | { example: string; file?: undefined })
 
 export default function App() {
   const route = useHashRoute()
@@ -83,10 +94,26 @@ export default function App() {
   }, [])
   useEffect(() => loadConfig(), [loadConfig])
 
+  // Bundled examples (Examples menu, Help page, #/annotate?example=… links).
+  const [examples, setExamples] = useState<ExampleFile[] | null>(null)
+  const [examplesError, setExamplesError] = useState<string | null>(null)
+  const loadExamples = useCallback(() => {
+    setExamplesError(null)
+    api.getExamples().then(
+      (list) => setExamples(list),
+      (e) => setExamplesError(errorMessage(e)),
+    )
+  }, [])
+  useEffect(() => loadExamples(), [loadExamples])
+
   // --- documents, settings, selection ---------------------------------------
   const [docs, setDocs] = useState<LoadedDocument[]>([])
   const [uploads, setUploads] = useState<PendingUpload[]>([])
   const [activeDocId, setActiveDocId] = useState<string | null>(null)
+  /** Sheet shown per spreadsheet (index into info.sections; null or absent = all sheets). */
+  const [activeSections, setActiveSections] = useState<ActiveSections>({})
+  /** Bumped to mount a document's viewer again after its PDF could not be loaded. */
+  const [viewerGenerations, setViewerGenerations] = useState<Record<string, number>>({})
   const [selected, setSelected] = useState<Set<RefKey>>(() => new Set())
   const [proteinInfo, setProteinInfo] = useState<Record<string, ProteinInfo>>({})
   const [taxid, setTaxid] = useState(DEFAULT_TAXID)
@@ -116,6 +143,8 @@ export default function App() {
   const requestedProteins = useRef(new Set<string>())
   const sequence = useRef(0)
   const viewerPanelRef = useRef<HTMLElement>(null)
+  /** Documents whose PDF could not be loaded or rendered by the viewer. */
+  const viewerFailed = useRef(new Set<string>())
 
   const updateDoc = useCallback((docId: string, patch: Partial<LoadedDocument>) => {
     setDocs((prev) => prev.map((d) => (d.info.id === docId ? { ...d, ...patch } : d)))
@@ -187,13 +216,32 @@ export default function App() {
   const annotatePending = () => {
     const settings = { taxid, categories }
     for (const doc of docs) {
+      // A document whose PDF could not be shown is retried from the document list instead.
+      if (viewerFailed.current.has(doc.info.id)) continue
       if (doc.pageTexts && needsAnnotation(doc, settings)) void runAnnotation(doc.info.id, doc.pageTexts)
     }
   }
 
+  /** The viewer could not load or render the PDF (e.g. it expired on the server): show the error on the document. */
+  const onLoadError = useCallback((docId: string, message: string) => {
+    viewerFailed.current.add(docId)
+    annotationControllers.current.get(docId)?.abort()
+    annotationControllers.current.delete(docId)
+    updateDoc(docId, { status: 'error', error: message || 'The document could not be displayed.' })
+  }, [updateDoc])
+
+  /** Retry after an error: load the PDF again if the viewer failed, otherwise annotate again. */
   const retryDoc = (docId: string) => {
-    const doc = docs.find((d) => d.info.id === docId)
-    if (doc?.pageTexts) void runAnnotation(docId, doc.pageTexts)
+    const doc = docsRef.current.find((d) => d.info.id === docId)
+    if (!doc) return
+    if (viewerFailed.current.has(docId)) {
+      viewerFailed.current.delete(docId)
+      setViewerGenerations((g) => ({ ...g, [docId]: (g[docId] ?? 0) + 1 }))
+      if (doc.pageTexts && !doc.annotation) void runAnnotation(docId, doc.pageTexts)
+      else updateDoc(docId, { status: doc.annotation ? 'annotated' : 'ready', error: undefined })
+      return
+    }
+    if (doc.pageTexts) void runAnnotation(docId, doc.pageTexts)
   }
 
   // --- adding documents -------------------------------------------------------
@@ -218,8 +266,8 @@ export default function App() {
       uploadControllers.current.set(job.localId, ctrl)
       runningUploads.current++
       setUpload(job.localId, { status: 'uploading' })
-      api
-        .uploadDocument(job.file, ctrl.signal)
+      const created = job.file ? api.uploadDocument(job.file, ctrl.signal) : api.loadExample(job.example)
+      created
         .then(
           (info) => {
             if (ctrl.signal.aborted) {
@@ -276,13 +324,78 @@ export default function App() {
     addDocument(info, true)
   }
 
-  const loadExample = async (example: ExampleFile) => {
-    const file = await fetchExample(example)
-    // An example written about another organism switches to it, unless other documents are already loaded.
-    if (example.taxid && occupied() === 0) setTaxid(example.taxid)
-    const rejected = startUploads([file])
-    if (rejected.length > 0) throw new Error(rejected[0].reason)
+  /**
+   * Opens bundled examples as new documents (converted on the server, like uploads, each in its own tab).
+   * Unknown or unavailable examples and those beyond the document limit are refused; returns them.
+   */
+  const startExamples = (files: string[]): RejectedFile[] => {
+    if (!config) return files.map((name) => ({ name, reason: 'The server is not reachable yet.' }))
+    const checked = checkExamples(files, examples)
+    const rejected = [...checked.rejected]
+    const room = Math.max(0, config.maxFiles - occupied())
+    for (const name of checked.accepted.slice(room)) {
+      rejected.push({
+        name,
+        reason: `At most ${config.maxFiles} documents can be loaded at a time. Remove a document to make room.`,
+      })
+    }
+    const accepted = checked.accepted.slice(0, room)
+    const pending: PendingUpload[] = accepted.map((file) => ({
+      localId: `upload-${++sequence.current}`,
+      name: file,
+      size: examples?.find((e) => e.file === file)?.sizeBytes ?? 0,
+      status: 'queued',
+      example: file,
+    }))
+    accepted.forEach((example, i) => uploadQueue.current.push({ localId: pending[i].localId, example, makeActive: i === 0 }))
+    uploadsRef.current = [...uploadsRef.current, ...pending]
+    setUploads((prev) => [...prev, ...pending])
+    pumpUploads()
+    return rejected
   }
+
+  /** Examples menu: open one example; returns why it was refused, or null. */
+  const openExample = (file: string): string | null => {
+    const rejected = startExamples([file])
+    return rejected.length > 0 ? rejected[0].reason : null
+  }
+
+  // Links such as #/annotate?example=pdf_file_1.pdf (or example=a,b) open those examples, once: the
+  // parameter is removed from the address straight away, so reloading the page does not open them again.
+  const linkedExamples = useRef<string[]>([])
+  const [linkedTick, setLinkedTick] = useState(0)
+  useEffect(() => {
+    const take = () => {
+      const files = parseExampleParam(window.location.hash)
+      if (files.length === 0) return
+      const { pathname, search, hash } = window.location
+      window.history.replaceState(window.history.state, '', `${pathname}${search}${stripExampleParam(hash)}`)
+      linkedExamples.current.push(...files)
+      setLinkedTick((t) => t + 1)
+    }
+    take()
+    window.addEventListener('hashchange', take)
+    return () => window.removeEventListener('hashchange', take)
+  }, [])
+  useEffect(() => {
+    // Wait for the configuration (limits) and the example list (or its failure).
+    if (!config || (examples === null && examplesError === null) || linkedExamples.current.length === 0) return
+    const files = linkedExamples.current
+    linkedExamples.current = []
+    const refused: PendingUpload[] = startExamples(files).map((r) => ({
+      localId: `upload-${++sequence.current}`,
+      name: r.name,
+      size: 0,
+      status: 'error',
+      error: r.reason,
+      example: r.name,
+    }))
+    if (refused.length > 0) {
+      uploadsRef.current = [...uploadsRef.current, ...refused]
+      setUploads((prev) => [...prev, ...refused])
+    }
+    // startExamples is recreated on every render and reads the latest state; it is deliberately not a dependency.
+  }, [config, examples, examplesError, linkedTick])
 
   const removeDocument = (docId: string) => {
     annotationControllers.current.get(docId)?.abort()
@@ -293,6 +406,7 @@ export default function App() {
     setDocs((prev) => prev.filter((d) => d.info.id !== docId))
     setActiveDocId((cur) => (cur !== docId ? cur : (rest[Math.min(index, rest.length - 1)]?.info.id ?? null)))
     setFocus((f) => (f?.docId === docId ? null : f))
+    viewerFailed.current.delete(docId)
     // Not fatal: the server deletes stored documents after the retention period anyway.
     api.deleteDocument(docId).catch(() => undefined)
   }
@@ -301,6 +415,7 @@ export default function App() {
   useEffect(() => {
     const present = presentRefKeys(docs)
     setSelected((prev) => pruneSelection(prev, present))
+    setActiveSections((prev) => pruneActiveSections(prev, docs))
   }, [docs])
 
   // --- selection, legend, focus ----------------------------------------------
@@ -313,8 +428,23 @@ export default function App() {
       return next
     })
 
+  /** Show a sheet of a spreadsheet. Picking a sheet narrows the entity table to it, unless "All documents" is shown. */
+  const changeSheet = useCallback((docId: string, index: number | null) => {
+    setActiveSections((prev) => (prev[docId] === index ? prev : { ...prev, [docId]: index }))
+    if (index !== null) setScope((s) => (s === 'document' ? 'sheet' : s))
+  }, [])
+
+  /** Jump to a mention: its document, and its sheet when the sheet shown does not contain it. */
   const focusMention = useCallback((m: Mention) => {
     setActiveDocId(m.docId)
+    const doc = docsRef.current.find((d) => d.info.id === m.docId)
+    if (doc && sectionsOf(doc.info).length > 0) {
+      setActiveSections((prev) => {
+        const current = prev[m.docId] ?? null
+        const next = sectionIndexForFocus(doc.info, current, m.page)
+        return next === current ? prev : { ...prev, [m.docId]: next }
+      })
+    }
     setFocus({ docId: m.docId, target: { page: m.page, start: m.start, end: m.end, nonce: ++sequence.current } })
     // In the stacked layout the viewer may be off screen.
     if (window.matchMedia?.(STACKED_QUERY).matches) {
@@ -324,6 +454,7 @@ export default function App() {
 
   // --- derived values ---------------------------------------------------------
   const activeDoc = docs.find((d) => d.info.id === activeDocId)
+  const activeSection = activeDoc ? activeSectionOf(activeDoc.info, activeSections[activeDoc.info.id]) : null
   const settings = { taxid, categories }
   const pendingCount = docs.filter((d) => needsAnnotation(d, settings)).length
   const staleCount = docs.filter((d) => d.status === 'annotated' && needsAnnotation(d, settings)).length
@@ -331,9 +462,13 @@ export default function App() {
     () => new Set<CategoryKey>([...categories, ...docs.flatMap((d) => d.categories ?? [])]),
     [categories, docs],
   )
-  const activeCounts = useMemo(() => countsByCategory(activeDoc), [activeDoc])
+  const activeCounts = useMemo(() => countsByCategory(activeDoc, activeSection), [activeDoc, activeSection])
   const flameUrl = config?.flameUrl || DEFAULT_FLAME_URL
   const occupiedCount = docs.length + uploads.filter((u) => u.status !== 'error').length
+  const loadingExamples = useMemo(
+    () => new Set(uploads.flatMap((u) => (u.example && u.status !== 'error' ? [u.example] : []))),
+    [uploads],
+  )
 
   return (
     <div className="app">
@@ -366,7 +501,16 @@ export default function App() {
               <h2 id="add-heading" className="section-title">
                 Add documents
               </h2>
-              <UploadPanel config={config} count={occupiedCount} onFiles={startUploads} onExample={loadExample} />
+              <UploadPanel
+                config={config}
+                count={occupiedCount}
+                onFiles={startUploads}
+                examples={examples}
+                examplesError={examplesError}
+                onRetryExamples={loadExamples}
+                onExample={openExample}
+                loadingExamples={loadingExamples}
+              />
               <PasteText config={config} count={occupiedCount} onAdd={addText} />
             </section>
 
@@ -414,6 +558,13 @@ export default function App() {
             ) : (
               <>
                 <DocumentTabs docs={docs} activeDocId={activeDocId} onActivate={setActiveDocId} />
+                {activeDoc && (
+                  <SheetTabs
+                    info={activeDoc.info}
+                    active={activeSections[activeDoc.info.id] ?? null}
+                    onChange={changeSheet}
+                  />
+                )}
                 <Legend
                   categories={legendCategories}
                   visible={visibleCategories}
@@ -432,7 +583,10 @@ export default function App() {
                         className={`viewer-slot${active ? ' is-active' : ''}`}
                       >
                         <PdfViewer
+                          key={viewerGenerations[doc.info.id] ?? 0}
                           doc={doc}
+                          section={activeSectionOf(doc.info, activeSections[doc.info.id])}
+                          onLoadError={onLoadError}
                           onPageTexts={onPageTexts}
                           proteinInfo={proteinInfo}
                           visibleCategories={visibleCategories}
@@ -452,6 +606,7 @@ export default function App() {
             <EntityPanel
               docs={docs}
               activeDocId={activeDocId}
+              activeSection={activeSection}
               scope={scope}
               onScope={setScope}
               selected={selected}
@@ -464,7 +619,7 @@ export default function App() {
           </aside>
         </div>
 
-        {route === 'help' && <Help config={config} organisms={organisms} />}
+        {route === 'help' && <Help config={config} organisms={organisms} examples={examples} />}
         {route === 'about' && <About config={config} />}
       </main>
 

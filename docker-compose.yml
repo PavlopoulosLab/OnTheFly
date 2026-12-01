@@ -3,6 +3,12 @@
 #
 # Every setting can be overridden from the shell or from a .env file next to this file,
 # e.g. ONTHEFLY_HTTP_PORT=9000 or FLAME_URL=https://my-flame.example.org.
+#
+# Network: the server must reach the JensenLab tagger, STRING and Flame (the three URLs below), but the
+# document converters inside the container (LibreOffice, OCRmyPDF/Tesseract, Ghostscript) never need the
+# network. They cannot be given a separate "internal: true" network because they run in the same container
+# as the server; on a public server, restrict the container's outbound traffic (host firewall or egress
+# proxy) to the tagger, STRING and Flame hosts.
 services:
   onthefly:
     build: .
@@ -15,13 +21,32 @@ services:
       ONTHEFLY_MAX_FILE_MB: ${ONTHEFLY_MAX_FILE_MB:-10}
       ONTHEFLY_MAX_FILES: ${ONTHEFLY_MAX_FILES:-10}
       ONTHEFLY_RETENTION_HOURS: ${ONTHEFLY_RETENTION_HOURS:-24}
+      ONTHEFLY_MAX_STORAGE_MB: ${ONTHEFLY_MAX_STORAGE_MB:-2048}
       ONTHEFLY_CONVERT_TIMEOUT_S: ${ONTHEFLY_CONVERT_TIMEOUT_S:-180}
+      ONTHEFLY_MAX_PDF_MB: ${ONTHEFLY_MAX_PDF_MB:-100}
       ONTHEFLY_STORAGE_DIR: /data
+      ONTHEFLY_EXAMPLES_DIR: /app/examples
       TAGGER_URL: ${TAGGER_URL:-https://tagger.jensenlab.org}
       STRING_URL: ${STRING_URL:-https://string-db.org}
-      FLAME_URL: ${FLAME_URL:-https://flame-enricher.org}
+      FLAME_URL: ${FLAME_URL:-https://flame-enrich.org}
+      FLAME_PUBLIC_URL: ${FLAME_PUBLIC_URL:-}
     volumes:
       - onthefly-data:/data
+    # No extra privileges: the server runs as an unprivileged user (uid 10001) on an unprivileged port,
+    # so every Linux capability can be dropped and privilege escalation (setuid binaries) is blocked.
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # A small init process reaps the LibreOffice/OCRmyPDF child processes; pids_limit caps runaway forks.
+    init: true
+    pids_limit: 512
+    # Optional: a read-only root file system. Everything the app writes goes to /data, /tmp and the
+    # LibreOffice profile in /home/onthefly, so these need to stay writable:
+    # read_only: true
+    # tmpfs:
+    #   - /tmp
+    #   - /home/onthefly:uid=10001,gid=10001,mode=0700
     restart: unless-stopped
 
 volumes:

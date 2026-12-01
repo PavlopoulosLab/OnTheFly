@@ -113,6 +113,27 @@ describe('groupEntities', () => {
     expect(groupEntities([a, b], 'nope')).toEqual([])
   })
 
+  it('restricts the result to one worksheet when a section is given with the document', () => {
+    const sheets = [
+      { name: 'Genes', firstPage: 0, lastPage: 1 },
+      { name: 'Drugs', firstPage: 2, lastPage: 2 },
+    ]
+    const book = makeDoc('x', ['TP53', 'TP53 aspirin', 'aspirin'], { TP53: 'p', aspirin: 'c' }, { p: [TP53], c: [ASPIRIN] }, { sections: sheets })
+    const other = makeDoc('o', ['aspirin TP53'], { TP53: 'p', aspirin: 'c' }, { p: [TP53], c: [ASPIRIN] })
+
+    const genes = byId(groupEntities([book, other], 'x', sheets[0]))
+    expect(genes.get(refKey(TP53))!.mentions.map((m) => m.page)).toEqual([0, 1])
+    expect(genes.get(refKey(ASPIRIN))!.mentions.map((m) => m.page)).toEqual([1])
+
+    const drugs = groupEntities([book, other], 'x', sheets[1])
+    expect(drugs.map((g) => g.id)).toEqual([refKey(ASPIRIN)])
+    expect(drugs[0].mentions.map((m) => [m.docId, m.page])).toEqual([['x', 2]])
+
+    // null section = whole document; a section without a document scope is ignored.
+    expect(groupEntities([book, other], 'x', null).flatMap((g) => g.mentions)).toHaveLength(4)
+    expect(groupEntities([book, other], null, sheets[1]).flatMap((g) => g.mentions)).toHaveLength(6)
+  })
+
   it('orders surfaces by count, ties by first appearance, and collapses whitespace in surfaces', () => {
     const doc = makeDoc(
       'a',

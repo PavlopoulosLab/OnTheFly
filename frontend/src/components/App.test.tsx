@@ -3,13 +3,15 @@
 import { act, useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AnnotateRequest, AppConfig, DocumentInfo } from '../types'
+import type { AnnotateRequest, AppConfig, DocumentInfo, DocumentSection, ExampleFile } from '../types'
 
 const api = vi.hoisted(() => ({
   getConfig: vi.fn(),
   getOrganisms: vi.fn(),
   uploadDocument: vi.fn(),
   createTextDocument: vi.fn(),
+  getExamples: vi.fn(),
+  loadExample: vi.fn(),
   deleteDocument: vi.fn(),
   annotate: vi.fn(),
   resolveProteins: vi.fn(),
@@ -17,24 +19,58 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('../api', () => api)
 
+/** Number of times each fake viewer was mounted, per document id (a Retry after a load error remounts it). */
+const viewerMounts = new Map<string, number>()
+/** Load error the fake viewer reports on mount, per document id. */
+const viewerLoadErrors = new Map<string, string>()
+
 vi.mock('../viewer/PdfViewer', () => ({
   default: function FakeViewer(props: {
-    doc: { info: { id: string; name: string } }
+    doc: { info: { id: string; name: string; sections?: DocumentSection[] } }
     onPageTexts: (id: string, pages: string[]) => void
-    focus?: { nonce: number }
+    onLoadError: (id: string, message: string) => void
+    section: DocumentSection | null
+    focus?: { page: number; nonce: number }
   }) {
-    const { doc, onPageTexts } = props
-    useEffect(() => onPageTexts(doc.info.id, [`TP53 and aspirin in ${doc.info.name}`]), [doc.info.id, doc.info.name, onPageTexts])
-    return <div data-testid="viewer" data-focus={props.focus?.nonce ?? ''}>{doc.info.name}</div>
+    const { doc, onPageTexts, onLoadError } = props
+    useEffect(() => {
+      viewerMounts.set(doc.info.id, (viewerMounts.get(doc.info.id) ?? 0) + 1)
+      const failure = viewerLoadErrors.get(doc.info.id)
+      if (failure) onLoadError(doc.info.id, failure)
+      else {
+        const pages = doc.info.sections?.length ? 3 : 1
+        onPageTexts(doc.info.id, Array.from({ length: pages }, (_, i) => `TP53 and aspirin in ${doc.info.name} p${i}`))
+      }
+    }, [doc.info, onPageTexts, onLoadError])
+    return (
+      <div
+        data-testid="viewer"
+        data-doc={doc.info.id}
+        data-section={props.section?.name ?? 'all'}
+        data-focus={props.focus?.nonce ?? ''}
+        data-focus-page={props.focus?.page ?? ''}
+      >
+        {doc.info.name}
+      </div>
+    )
   },
 }))
+
+/** Mention the fake table reports when it is clicked. */
+let tableMention = { docId: 'doc-1', page: 0, start: 0, end: 4, key: 'k1', surface: 'TP53' }
+
 vi.mock('../tables/EntityTable', () => ({
-  default: (props: { scopeDocId: string | null; onFocusMention: (m: object) => void }) => (
+  default: (props: {
+    scopeDocId: string | null
+    scopeSection: DocumentSection | null
+    onFocusMention: (m: object) => void
+  }) => (
     <button
       type="button"
       data-testid="entity-table"
       data-scope={props.scopeDocId ?? 'all'}
-      onClick={() => props.onFocusMention({ docId: 'doc-1', page: 0, start: 0, end: 4, key: 'k1', surface: 'TP53' })}
+      data-section={props.scopeSection?.name ?? ''}
+      onClick={() => props.onFocusMention(tableMention)}
     >
       table
     </button>
@@ -49,10 +85,33 @@ const config: AppConfig = {
   maxFiles: 2,
   acceptedExtensions: ['.pdf', '.txt'],
   converters: { libreoffice: false, ocr: false, ghostscript: false },
-  flameUrl: 'https://flame-enricher.org',
+  flameUrl: 'https://flame-enrich.org',
   taggerUrl: 'https://tagger.jensenlab.org',
   version: '3.0.0',
+  retentionHours: 6,
 }
+
+const example = (file: string, label: string, group: ExampleFile['group'], patch: Partial<ExampleFile> = {}): ExampleFile => ({
+  file,
+  label,
+  group,
+  sizeBytes: 2048,
+  needs: null,
+  available: true,
+  downloadUrl: `/api/examples/${file}`,
+  ...patch,
+})
+
+const examples: ExampleFile[] = [
+  example('pdf_file_1.pdf', 'Example PDF 1', 'PDF'),
+  example('msword_example.docx', 'MS Word (*.docx) example', 'Office text', { needs: 'libreoffice', available: false }),
+  example('excel_multi_sheet.xlsx', 'MS Excel (*.xlsx) example (multiple sheets)', 'Spreadsheet'),
+]
+
+const sheets: DocumentSection[] = [
+  { name: 'Genes', firstPage: 0, lastPage: 1 },
+  { name: 'Drugs', firstPage: 2, lastPage: 2 },
+]
 
 const info = (id: string, name: string): DocumentInfo => ({
   id,
@@ -65,6 +124,22 @@ const info = (id: string, name: string): DocumentInfo => ({
 
 let container: HTMLDivElement
 let root: Root
+
+async function mount() {
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+  await act(async () => root.render(<App />))
+  await flush()
+}
+
+/** Unmounts the app, changes the address and mounts it again (as when the page is opened at that address). */
+async function remountAt(url: string) {
+  act(() => root.unmount())
+  container.parentNode?.removeChild(container)
+  window.history.replaceState(null, '', url)
+  await mount()
+}
 
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)) })
 const $ = <T extends Element = HTMLElement>(sel: string) => container.querySelector<T>(sel)
@@ -84,8 +159,11 @@ beforeEach(async () => {
   // Not implemented by jsdom.
   Element.prototype.scrollIntoView = vi.fn()
   window.scrollTo = vi.fn() as typeof window.scrollTo
-  window.location.hash = ''
+  window.history.replaceState(null, '', '/')
   vi.clearAllMocks()
+  viewerMounts.clear()
+  viewerLoadErrors.clear()
+  tableMention = { docId: 'doc-1', page: 0, start: 0, end: 4, key: 'k1', surface: 'TP53' }
   api.getConfig.mockResolvedValue(config)
   api.getOrganisms.mockResolvedValue([
     { taxid: 9606, species: 'Homo sapiens', common: 'Human', inFlame: true },
@@ -100,12 +178,13 @@ beforeEach(async () => {
     warnings: [],
   }))
   api.resolveProteins.mockResolvedValue({ proteins: {} })
-
-  container = document.createElement('div')
-  document.body.appendChild(container)
-  root = createRoot(container)
-  await act(async () => root.render(<App />))
-  await flush()
+  api.getExamples.mockResolvedValue(examples)
+  api.loadExample.mockImplementation(async (file: string) =>
+    file === 'excel_multi_sheet.xlsx'
+      ? { ...info('doc-xlsx', file), sourceFormat: 'table', sections: sheets }
+      : info(`doc-${file}`, file),
+  )
+  await mount()
 })
 
 afterEach(() => {
@@ -126,7 +205,7 @@ describe('App', () => {
     expect(logo.getAttribute('src')).toMatch(/logo\.svg$/)
     expect(logo.alt).toBe('OnTheFly')
     expect($$('.site-nav a').map((a) => a.textContent)).toEqual(['Annotate', 'Help', 'About'])
-    expect($<HTMLAnchorElement>('.flame-link')!.href).toBe('https://flame-enricher.org/')
+    expect($<HTMLAnchorElement>('.flame-link')!.href).toBe('https://flame-enrich.org/')
     expect(container.textContent).toContain('Find genes, chemicals, diseases and more')
   })
 
@@ -137,7 +216,7 @@ describe('App', () => {
     const req = api.annotate.mock.calls[0][0] as AnnotateRequest
     expect(req.taxid).toBe(9606)
     expect(req.categories).toHaveLength(14)
-    expect(req.pages).toEqual(['TP53 and aspirin in Pasted text 1'])
+    expect(req.pages).toEqual(['TP53 and aspirin in Pasted text 1 p0'])
     expect(api.resolveProteins).toHaveBeenCalledWith(9606, ['ENSP00000269305'])
     expect($('.doc-list')!.textContent).toContain('1 match')
     expect($('[data-testid="entity-table"]')!.dataset.scope).toBe('doc-1')
@@ -225,5 +304,119 @@ describe('App', () => {
     expect(flame.textContent).toContain('takes care of the functional enrichment analysis')
     expect($('.site-nav a[aria-current="page"]')!.textContent).toBe('Help')
     expect($('.workspace')!.hidden).toBe(true)
+    // Retention period from the server configuration, not a fixed 24 hours.
+    expect($('#help-privacy')!.textContent).toContain('deleted after 6 hours')
+    expect($('#help-send')!.textContent).toContain('one workspace')
+  })
+
+  it('lists every example on the Help page with Download and Open in OnTheFly links', async () => {
+    api.getExamples.mockRejectedValue(new Error('offline'))
+    await remountAt('/#/help')
+    // The server list failed, so the bundled list is shown: all 13 examples in the user's groups.
+    const section = $('#help-examples')!
+    expect([...section.querySelectorAll('h3')].map((h) => h.textContent)).toEqual([
+      'Example PDF Files',
+      'Example Office Text (MS Word, OpenOffice, LibreOffice etc) Files',
+      'Example spreadsheet (MS Excel, LibreOffice etc) files',
+      'Example text files',
+      'Example image files',
+    ])
+    const rows = [...section.querySelectorAll('tbody tr')]
+    expect(rows).toHaveLength(13)
+    expect(rows[6].querySelector('th')!.textContent).toBe('MS Excel (*.xlsx) example (multiple sheets)')
+    const links = [...rows[6].querySelectorAll('a')].map((a) => a.getAttribute('href'))
+    expect(links).toEqual(['/api/examples/excel_multi_sheet.xlsx', '#/annotate?example=excel_multi_sheet.xlsx'])
+    // Office documents need LibreOffice, which this server lacks.
+    expect(rows[2].textContent).toContain('needs LibreOffice on the server')
+  })
+
+  it('opens an example from the Examples menu in its own tab and shows unavailable ones disabled', async () => {
+    await act(async () => button(/^Examples/)!.click())
+    const word = button(/MS Word/) as HTMLButtonElement
+    expect(word.disabled).toBe(true)
+    expect(word.textContent).toContain('needs LibreOffice on the server')
+    expect($$('.example-download').map((a) => a.getAttribute('href'))).toContain('/api/examples/msword_example.docx')
+    await act(async () => button(/Example PDF 1/)!.click())
+    await flush()
+    await flush()
+    expect(api.loadExample).toHaveBeenCalledWith('pdf_file_1.pdf')
+    expect($$('.doc-tab').map((t) => t.textContent)).toEqual(['pdf_file_1.pdf'])
+    expect(api.annotate).toHaveBeenCalledTimes(1)
+  })
+
+  it('opens examples named in the address once, then takes them out of it', async () => {
+    await remountAt('/#/annotate?example=pdf_file_1.pdf,excel_multi_sheet.xlsx,nope.txt')
+    await flush()
+    expect(api.loadExample.mock.calls.map((c) => c[0])).toEqual(['pdf_file_1.pdf', 'excel_multi_sheet.xlsx'])
+    expect(window.location.hash).toBe('#/annotate')
+    expect($$('.doc-tab').map((t) => t.textContent)).toEqual(['pdf_file_1.pdf', 'excel_multi_sheet.xlsx'])
+    // The unknown example is reported in the document list.
+    expect($('.doc-list')!.textContent).toContain('There is no example file with this name.')
+
+    // A link clicked later (e.g. on the Help page) works too, within the document limit (2 here).
+    await act(async () => $<HTMLButtonElement>('button[aria-label="Remove pdf_file_1.pdf"]')!.click())
+    await act(async () => {
+      window.location.hash = '#/annotate?example=pdf_file_1.pdf,excel_multi_sheet.xlsx'
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+    })
+    await flush()
+    expect(window.location.hash).toBe('#/annotate')
+    expect(api.loadExample).toHaveBeenCalledTimes(3)
+    expect(api.loadExample).toHaveBeenLastCalledWith('pdf_file_1.pdf')
+    expect($('.doc-list')!.textContent).toContain('At most 2 documents can be loaded at a time.')
+  })
+
+  it('shows sheet tabs for workbooks and passes the sheet to the viewer and the entity table', async () => {
+    await act(async () => button(/^Examples/)!.click())
+    await act(async () => button(/MS Excel/)!.click())
+    await flush()
+    await flush()
+    const viewer = () => $('[data-testid="viewer"][data-doc="doc-xlsx"]')!
+    const table = () => $('[data-testid="entity-table"]')!
+    expect($$('.sheet-tab').map((t) => t.textContent)).toEqual(['All sheets', 'Genes', 'Drugs'])
+    expect(viewer().dataset.section).toBe('all')
+    expect(table().dataset.section).toBe('')
+
+    await act(async () => $$('.sheet-tab')[2].click())
+    expect(viewer().dataset.section).toBe('Drugs')
+    // Picking a sheet narrows the entity table to it.
+    expect(table().dataset.scope).toBe('doc-xlsx')
+    expect(table().dataset.section).toBe('Drugs')
+    expect($<HTMLInputElement>('input[name="entity-scope"]:checked')!.parentElement!.textContent).toContain('This sheet')
+
+    // A mention on a page of the other sheet switches to that sheet before focusing.
+    tableMention = { docId: 'doc-xlsx', page: 1, start: 0, end: 4, key: 'k1', surface: 'TP53' }
+    await act(async () => table().click())
+    expect(viewer().dataset.section).toBe('Genes')
+    expect(viewer().dataset.focusPage).toBe('1')
+    expect($('.sheet-tab[aria-selected="true"]')!.textContent).toBe('Genes')
+
+    // "This document" shows the whole workbook again.
+    const docScope = $$('input[name="entity-scope"]').find((i) => i.parentElement!.textContent!.includes('This document'))!
+    await act(async () => docScope.click())
+    expect(table().dataset.section).toBe('')
+
+    // Keyboard: Home goes back to "All sheets".
+    await act(async () => {
+      $('.sheet-tabs')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))
+    })
+    expect(viewer().dataset.section).toBe('all')
+  })
+
+  it('marks a document whose PDF cannot be loaded as failed, with Retry and Remove', async () => {
+    viewerLoadErrors.set('doc-1', 'The document is no longer on the server.')
+    await addPastedText()
+    expect(api.annotate).not.toHaveBeenCalled()
+    const error = $('.doc-error')!
+    expect(error.textContent).toContain('The document is no longer on the server.')
+    expect(error.textContent).toContain('remove it')
+    expect($('.doc-tab .status-error')).not.toBeNull()
+
+    viewerLoadErrors.clear()
+    await act(async () => button('Retry')!.click())
+    await flush()
+    expect(viewerMounts.get('doc-1')).toBe(2)
+    expect(api.annotate).toHaveBeenCalledTimes(1)
+    expect($('.doc-error')).toBeNull()
   })
 })

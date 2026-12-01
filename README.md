@@ -1,35 +1,45 @@
-<p align="center"><img src="frontend/public/logo.svg" alt="OnTheFly logo" width="560"></p>
+<p align="center"><img src="docs/images/logo-on-white.svg" alt="OnTheFly logo" width="560"></p>
 
 # OnTheFly 3.0
 
-OnTheFly is a web application that finds biomedical entities in documents. Upload your files or paste text,
-read each document in its original layout with the recognised entities highlighted, and collect the genes,
-proteins, chemicals and other terms in sortable tables. Selected genes go to
-[Flame 3.0](https://flame-enricher.org) in one click for functional enrichment.
+OnTheFly is a web application that finds biomedical entities in documents. Upload your files, paste text or
+open one of the bundled examples; read each document in its original layout with the recognised entities
+highlighted; collect the genes, proteins, chemicals and other terms in sortable tables; and send the genes of
+one or many documents to [Flame 3.0](https://flame-enrich.org) in one click for functional enrichment.
 
-- **Upload or paste**: PDF, Office documents, spreadsheets, flat text, images, PostScript and XML files, or pasted
-  text (see [Supported formats and limits](#supported-formats-and-limits)).
+- **Upload, paste or try an example**: PDF, Office documents, spreadsheets, flat text, images, PostScript and XML
+  files, or pasted text (see [Supported formats and limits](#supported-formats-and-limits)). Thirteen
+  [example files](#example-files) open with one click.
+- **One tab per document**: every uploaded file, pasted text and example is shown in its own tab. A spreadsheet
+  with several worksheets gets **one sheet tab per worksheet** inside its document tab (plus a tab for the whole
+  workbook). Spreadsheets (`.xlsx`, `.xls`, `.ods`) are read directly by the server, so they need no LibreOffice.
 - **Layout-preserving view**: every document is converted to PDF on the server and shown with
   [pdf.js](https://mozilla.github.io/pdf.js/), so fonts, columns, tables and figures look as in the original.
   Scanned PDFs and images are made searchable with OCR.
 - **Highlighted entities with hover popups**: genes/proteins of the chosen organism, chemical compounds,
   organisms, Gene Ontology terms (biological process, cellular component, molecular function), tissues,
   diseases, environments and phenotypes (APO, FYPO, MPheno, NBO, Mammalian Phenotype) are recognised by the
-  [JensenLab tagger](https://jensenlab.org/) and coloured by category. Hovering over a match shows its identifier
-  and links to the relevant databases (STRING, Ensembl, UniProt, GeneCards, PubChem, NCBI Taxonomy, QuickGO,
-  OLS, TISSUES, DISEASES, MGI).
-- **Grouped, sortable tables**: one table per category. Duplicates are grouped: different spellings of the
-  same entity ("p53", "TP53") share one row with mention counts per spelling and per document. Ambiguous
-  matches (one name, several candidate entities) are grouped and flagged, and each candidate can be selected
-  on its own.
-- **Send genes to Flame 3.0**: select all, none or individual genes, in the tables or in the document popups,
-  and send them to Flame as one merged list or as one list per document.
+  [JensenLab tagger](https://tagger.jensenlab.org/) and coloured by category. Hovering over a match (or moving to it
+  with the arrow keys and pressing Enter) opens a card with its name, identifier and links to the relevant
+  databases (STRING, Ensembl, UniProt, GeneCards, PubChem, NCBI Taxonomy, QuickGO, OLS, TISSUES, DISEASES, MGI).
+  A colour legend shows the counts per entity type and hides or shows each type.
+- **Entity tables, all together and per category**: an **All** tab lists every extracted term in one table, and
+  one tab per category (Genes/proteins, Chemicals, Organisms, Gene Ontology, Tissues, Diseases & phenotypes,
+  Environments) lists that category alone; each tab shows its number of terms. The tables are sortable and
+  searchable, for the current document, the current sheet or all documents. **Duplicates are grouped**: different
+  spellings of the same entity ("p53", "TP53") share one row, with mention counts per spelling and per document.
+  **Ambiguous matches** (one name, several candidate entities) are grouped and flagged, and each candidate can be
+  selected on its own. **Select all / none** act on the rows shown; a mention count jumps to the mention in the
+  document; **Download CSV** saves the table.
+- **Send many documents to Flame 3.0 at once**: tick any number of documents and worksheets (or Select all) and
+  send their selected genes in **one** request. Flame opens **one workspace** with **one list per document/sheet**,
+  or with **one merged list**, as you choose.
 
 ## Functional enrichment with Flame 3.0
 
 <img src="frontend/public/flame-logo.png" alt="Flame 3.0 logo" width="90" align="left">
 
-**[Flame 3.0](https://flame-enricher.org) now takes care of functional enrichment.** OnTheFly sends the selected
+**[Flame 3.0](https://flame-enrich.org) now takes care of functional enrichment.** OnTheFly sends the selected
 genes to Flame's API, which creates a new workspace with your lists and returns its link; OnTheFly opens it in a
 new tab. No account is needed.
 
@@ -41,30 +51,44 @@ highlighted, compare lists and tools, and export publication-ready figures.
 
 <br clear="left">
 
+### Sending one or many documents
+
+1. Select genes/proteins in the tables or in the hover cards (only genes/proteins are sent).
+2. In the **Send to Flame** panel, every annotated document is listed, and for a workbook each of its worksheets,
+   with the number of selected genes it contains. Tick one, several or all of them.
+3. Choose **one list per document/sheet** (named `file` or `file › sheet`, containing the selected genes that occur
+   there) or **one merged list** (all selected genes of the ticked documents, without duplicates).
+4. Click send. OnTheFly makes a single call to Flame, which creates one workspace holding all lists; Flame resolves
+   the identifiers itself.
+
+Flame analyses one organism at a time: if your documents were annotated with different organisms, the panel
+groups them by organism and you send one organism's documents per request.
+Organisms that Flame does not support are marked in the organism list; their genes can be annotated but not sent.
+Flame accepts up to 10 lists and 20,000 genes per list in one request.
+
 ## What changed in 3.0
 
 OnTheFly 3.0 is a rewrite of OnTheFly 2.0 that keeps the text-mining part only.
 
 - **No R/Shiny.** The server is a Python [FastAPI](https://fastapi.tiangolo.com/) application and the web app is
-  written in React and TypeScript. One Docker image runs everything.
+  written in React and TypeScript. One Docker image runs everything. The R/Shiny code of OnTheFly 2.0 has been
+  removed from the working tree; it remains in this repository's git history and as the Docker image
+  [`pavlopouloslab/onthefly`](https://hub.docker.com/r/pavlopouloslab/onthefly).
 - **No pdf2htmlEX.** Documents are converted to PDF and displayed with pdf.js; the highlights are drawn on the
   pdf.js text layer, so they line up with the rendered words.
 - **Removed analyses, now done in Flame 3.0:** functional enrichment (g:Profiler, aGOtool), literature
   (publication) enrichment, and the STRING protein-protein and STITCH protein-chemical interaction networks.
   Flame offers all of these and more, so OnTheFly no longer duplicates them.
-- **New tables**: duplicates and ambiguous matches are grouped, and gene selection is shared between the tables
-  and the document popups.
-
-OnTheFly 2.0 (R/Shiny) remains available in this repository's git history and as the Docker image
-[`pavlopouloslab/onthefly`](https://hub.docker.com/r/pavlopouloslab/onthefly).
+- **New**: document and sheet tabs, entity tables with category tabs where duplicates and ambiguous matches are
+  grouped, sending many documents to Flame in one go, and one-click examples.
 
 ## Supported formats and limits
 
 | Format | Extensions | Converted to PDF with |
 |---|---|---|
 | PDF | `.pdf` | used as is; OCRmyPDF adds a text layer to scanned PDFs |
-| Office texts | `.doc` `.docx` `.odt` `.rtf` | LibreOffice |
-| Spreadsheets | `.xls` `.xlsx` `.ods` | LibreOffice |
+| Office texts | `.doc` `.docx` `.odt` `.rtf` | LibreOffice (Writer) |
+| Spreadsheets | `.xls` `.xlsx` `.ods` | built-in ([python-calamine](https://github.com/dimastbk/python-calamine)): each visible, non-empty worksheet becomes a table starting on a new page and is shown as its own sheet tab |
 | Flat text | `.txt` `.tsv` `.csv` | built-in (CSV/TSV shown as a table) |
 | XML | `.xml` | built-in |
 | Images | `.bmp` `.png` `.jpg` `.jpeg` `.tif` `.tiff` | OCRmyPDF (Tesseract OCR) |
@@ -72,6 +96,46 @@ OnTheFly 2.0 (R/Shiny) remains available in this repository's git history and as
 | Pasted text | – | built-in |
 
 Limits: **10 MB per file** and **10 documents** at a time (configurable). Uploaded files are deleted after 24 hours.
+Very large inputs are cut or refused with a message; see [Security and resource limits](#security-and-resource-limits).
+
+## Example files
+
+The [`examples/`](examples) folder holds 13 example files: PDF, Office text, spreadsheet, text and image files. In the app, the
+**Examples** menu of the upload area opens any of them with **one click** (the file is loaded and annotated automatically), and the
+Help page links to each one for download and for opening in the app. A link of the form
+`/#/annotate?example=<file>` (for example `http://localhost:8080/#/annotate?example=excel_multi_sheet.xlsx`) opens
+the app with that example loaded.
+
+**Example PDF Files**
+
+- [Example PDF 1](examples/pdf_file_1.pdf) (`pdf_file_1.pdf`)
+- [Example PDF 2](examples/pdf_file_2.pdf) (`pdf_file_2.pdf`)
+
+**Example Office Text (MS Word, OpenOffice, LibreOffice etc) Files**
+
+- [MS Word (\*.docx) example](examples/msword_example.docx) (`msword_example.docx`)
+- [OpenOffice/LibreOffice (\*.odt) example](examples/openoffice_example.odt) (`openoffice_example.odt`)
+- [Rich Text Format (\*.rtf) example](examples/rtf_example.rtf) (`rtf_example.rtf`)
+
+**Example spreadsheet (MS Excel, LibreOffice etc) files**
+
+- [LibreOffice (\*.ods) example (1 sheet)](examples/openoffice_single_sheet.ods) (`openoffice_single_sheet.ods`)
+- [MS Excel (\*.xlsx) example (multiple sheets)](examples/excel_multi_sheet.xlsx) (`excel_multi_sheet.xlsx`)
+
+**Example text files**
+
+- [Simple text file (\*.txt)](examples/example_txt.txt) (`example_txt.txt`)
+- [Tab delimited text file (\*.tsv)](examples/example_tab_delimited.tsv) (`example_tab_delimited.tsv`)
+- [Comma delimited text file (\*.csv)](examples/example_comma_delimited.csv) (`example_comma_delimited.csv`)
+
+**Example image files**
+
+- [Example image 1](examples/image_file_1.jpg) (`image_file_1.jpg`)
+- [Example image 2](examples/image_file_2.jpg) (`image_file_2.jpg`)
+- [Example image 3](examples/image_file_3.png) (`image_file_3.png`)
+
+The Office text examples need LibreOffice and the image examples need OCRmyPDF/Tesseract on the server (both are
+in the Docker image); on a server without them these examples can still be downloaded, but not opened.
 
 ## Quick start with Docker
 
@@ -81,20 +145,32 @@ cd OnTheFly
 docker compose up -d
 ```
 
-Open http://localhost:8080. The image contains the web app, the server and all converters (LibreOffice,
-OCRmyPDF/Tesseract, Ghostscript). Documents are kept in the `onthefly-data` volume until they expire.
+Open http://localhost:8080 and click an example, or upload your own files. The image contains the web app, the
+server, the example files and all converters (LibreOffice Writer, OCRmyPDF/Tesseract, Ghostscript). Documents are
+kept in the `onthefly-data` volume until they expire.
 
 Settings from the [configuration table](#configuration) can be given in the shell or in a `.env` file next to
-`docker-compose.yml`, e.g. `ONTHEFLY_MAX_FILE_MB=20` or `ONTHEFLY_HTTP_PORT=9000` (host port). For a public
-deployment, run the container behind an HTTPS reverse proxy (nginx, Caddy, …) and publish the port on
-`127.0.0.1` only.
+`docker-compose.yml`, e.g. `ONTHEFLY_MAX_FILE_MB=20` or `ONTHEFLY_HTTP_PORT=9000` (host port).
 
 Without Compose:
 
 ```bash
 docker build -t onthefly:3.0.0 .
-docker run -d --name onthefly -p 8080:8080 -v onthefly-data:/data onthefly:3.0.0
+docker run -d --name onthefly -p 8080:8080 -v onthefly-data:/data \
+  --cap-drop ALL --security-opt no-new-privileges --init onthefly:3.0.0
 ```
+
+### Running a public server
+
+- The container needs **no extra privileges**: it runs as an unprivileged user on port 8080, and
+  `docker-compose.yml` drops every Linux capability, sets `no-new-privileges`, runs an init process and limits the
+  number of processes. A read-only root file system can be enabled there too (commented out).
+- Put it behind an HTTPS reverse proxy (nginx, Caddy, …) and publish the port on `127.0.0.1` only.
+- **Converters should not have outbound network access.** LibreOffice, OCRmyPDF/Tesseract and Ghostscript never
+  need the network, but they run in the same container as the server, which must reach the JensenLab tagger, STRING
+  and Flame. Restrict the container's outbound traffic (host firewall or egress proxy) to those three hosts
+  (`TAGGER_URL`, `STRING_URL`, `FLAME_URL`).
+- Size `ONTHEFLY_MAX_STORAGE_MB` to the disk available for the `onthefly-data` volume.
 
 ## Local development
 
@@ -113,7 +189,8 @@ npm run dev
 ```
 
 To serve the built web app from the Python server instead, run `npm run build` in `frontend/`; the server
-serves `frontend/dist` when it exists (`ONTHEFLY_STATIC_DIR`).
+serves `frontend/dist` when it exists (`ONTHEFLY_STATIC_DIR`). The example files are served from `examples/`
+(`ONTHEFLY_EXAMPLES_DIR`).
 
 ### Optional system tools
 
@@ -123,33 +200,64 @@ with an explanatory message (HTTP 503).
 
 | Tool | Needed for | Debian/Ubuntu packages |
 |---|---|---|
-| [LibreOffice](https://www.libreoffice.org/) | `.doc .docx .odt .rtf .xls .xlsx .ods` | `libreoffice-writer libreoffice-calc` |
+| [LibreOffice](https://www.libreoffice.org/) Writer | `.doc .docx .odt .rtf` | `libreoffice-writer` |
 | [OCRmyPDF](https://ocrmypdf.readthedocs.io/) + [Tesseract](https://github.com/tesseract-ocr/tesseract) | images; scanned PDFs | `ocrmypdf tesseract-ocr tesseract-ocr-eng` |
 | [Ghostscript](https://www.ghostscript.com/) | `.ps .eps` (OCRmyPDF needs it too) | `ghostscript` |
 
 On macOS: `brew install --cask libreoffice` and `brew install ocrmypdf tesseract ghostscript`.
 
-Without any of them, OnTheFly still handles PDF files that contain text, `.txt`, `.tsv`, `.csv`, `.xml` and
-pasted text: these are rendered to PDF in pure Python with bundled fonts.
+Without any of them, OnTheFly still handles PDF files that contain text, spreadsheets (`.xlsx`, `.xls`, `.ods`),
+`.txt`, `.tsv`, `.csv`, `.xml` and pasted text: these are read and rendered to PDF in pure Python with bundled fonts.
 
 ## Configuration
 
 Environment variables of the server:
 
-| Variable | Default |
-|---|---|
-| `ONTHEFLY_MAX_FILE_MB` | `10` |
-| `ONTHEFLY_MAX_FILES` | `10` |
-| `ONTHEFLY_STORAGE_DIR` | system temp dir + `/onthefly` (`/data` in Docker) |
-| `ONTHEFLY_RETENTION_HOURS` | `24` |
-| `ONTHEFLY_CONVERT_TIMEOUT_S` | `180` |
-| `ONTHEFLY_STATIC_DIR` | `../frontend/dist` (serves the built web app if present; `/app/frontend/dist` in Docker) |
-| `TAGGER_URL` | `https://tagger.jensenlab.org` |
-| `STRING_URL` | `https://string-db.org` |
-| `FLAME_URL` | `https://flame-enricher.org` |
-| `SOFFICE_BIN`, `OCRMYPDF_BIN`, `GS_BIN` | `soffice`, `ocrmypdf`, `gs` |
+| Variable | Default | Meaning |
+|---|---|---|
+| `ONTHEFLY_MAX_FILE_MB` | `10` | largest accepted file (and pasted text) |
+| `ONTHEFLY_MAX_FILES` | `10` | documents open at a time in the web app |
+| `ONTHEFLY_STORAGE_DIR` | system temp dir + `/onthefly` (`/data` in Docker) | uploaded files and their PDFs |
+| `ONTHEFLY_RETENTION_HOURS` | `24` | documents are deleted after this many hours |
+| `ONTHEFLY_MAX_STORAGE_MB` | `2048` | storage quota: new documents are refused (HTTP 507) while the storage directory is full |
+| `ONTHEFLY_CONVERT_TIMEOUT_S` | `180` | time limit of one conversion |
+| `ONTHEFLY_MAX_PDF_MB` | `100` | largest converted PDF that is kept (conversion output can be larger than the input) |
+| `ONTHEFLY_STATIC_DIR` | `../frontend/dist` (`/app/frontend/dist` in Docker) | built web app, served if present |
+| `ONTHEFLY_EXAMPLES_DIR` | `../examples` (`/app/examples` in Docker) | bundled example files |
+| `TAGGER_URL` | `https://tagger.jensenlab.org` | JensenLab tagger |
+| `STRING_URL` | `https://string-db.org` | STRING (gene/protein names) |
+| `FLAME_URL` | `https://flame-enrich.org` | Flame 3.0 |
+| `FLAME_PUBLIC_URL` | – | public address of Flame, when `FLAME_URL` is an internal address; workspace links returned by Flame must point to one of the two |
+| `SOFFICE_BIN`, `OCRMYPDF_BIN`, `GS_BIN` | `soffice`, `ocrmypdf`, `gs` | converter programs |
+| `ONTHEFLY_WORKER_MEMORY_MB` | `2048` | memory limit of the worker process that parses PDFs and spreadsheets |
 
-`docker-compose.yml` also reads `ONTHEFLY_HTTP_PORT` (host port, default `8080`).
+Relative paths are resolved against the `backend/` folder. `docker-compose.yml` also reads `ONTHEFLY_HTTP_PORT`
+(host port, default `8080`).
+
+## Security and resource limits
+
+Uploaded files are treated as untrusted. The server limits what one file or one request can cost (details in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#hardening)):
+
+- **PDF decompression caps**: pypdf reads untrusted PDFs with strict limits (at most 20 MB of output per decoded
+  stream or image, 50 MB declared stream length), and zip-based files (`.docx`, `.xlsx`, `.odt`, `.ods`) may unpack
+  to at most 300 MB, so "zip bombs" are refused. PDFs may have up to 5,000 pages.
+- **Rendered text**: documents that OnTheFly lays out itself (text, CSV/TSV, XML, pasted text, spreadsheets) are
+  capped at about **2,000 pages** (and 3,000,000 characters); longer inputs are cut with a warning.
+- **Tables**: at most 60,000 cells and 200 columns per table; workbooks at most 50 sheets and 250,000 cells.
+- **XML**: files up to 1,500,000 characters are pretty-printed; larger ones are shown as they are.
+- **Isolated parsing**: PDFs and spreadsheets are parsed in a separate worker process with a time limit and a
+  memory limit (`ONTHEFLY_WORKER_MEMORY_MB`, default 2048).
+- **JSON request bodies** are checked before they are parsed (HTTP 413 above the limit): `/api/annotate` 64 MB,
+  `/api/resolve` 512 KB, `/api/flame` 8 MB; pasted text is limited like a file (`ONTHEFLY_MAX_FILE_MB`).
+- **Storage quota**: `ONTHEFLY_MAX_STORAGE_MB` (default 2048) caps the disk used by documents; when it is full, new
+  documents are refused with HTTP 507 until expired documents are removed by the periodic cleanup.
+- **Tagger**: at most 3 requests to the JensenLab tagger are in flight for the whole server (all users together),
+  with retries and back-off, and each annotation request has a 150-second deadline, after which it returns what it
+  has with a warning.
+- **Conversions**: at most 3 at a time, each with a timeout (`ONTHEFLY_CONVERT_TIMEOUT_S`); converters run with
+  argument lists (never through a shell) in the document's own directory, and uploaded file names are never used
+  as paths.
 
 ## REST API
 
@@ -161,13 +269,16 @@ The web app uses a small JSON API, which can also be called directly. Errors are
 |---|---|
 | `GET /api/config` | limits, accepted extensions, installed converters, version |
 | `GET /api/organisms` | organisms that can be tagged (and whether Flame supports them) |
-| `POST /api/documents` | upload a file (multipart field `file`); returns the document's id and PDF link |
+| `POST /api/documents` | upload a file (multipart field `file`); returns the document's id, PDF link and, for spreadsheets, its sheets (`sections`) |
 | `POST /api/documents/text` | create a document from text: `{"name": "...", "text": "..."}` |
 | `GET /api/documents/{id}/pdf` | the converted PDF |
 | `DELETE /api/documents/{id}` | delete a document |
+| `GET /api/examples` | the bundled example files, with label, group, size and whether this server can open them |
+| `GET /api/examples/{file}` | download one example file |
+| `POST /api/examples/{file}/load` | open an example as a new document (same result as uploading it) |
 | `POST /api/annotate` | tag page texts; returns match offsets and the candidate entities of each match |
 | `POST /api/resolve` | gene/protein names and descriptions from STRING |
-| `POST /api/flame` | send gene lists to Flame 3.0; returns the workspace link |
+| `POST /api/flame` | send one or more gene lists to Flame 3.0 in one call; returns the workspace link |
 | `GET /api/health` | `{"status": "ok"}` |
 
 Find the genes and chemicals in a text (offsets are JavaScript string indices into each page string; a match
@@ -178,6 +289,12 @@ curl -s http://localhost:8080/api/annotate \
   -H 'Content-Type: application/json' \
   -d '{"taxid": 9606, "categories": ["protein", "chemical"],
        "pages": ["Aspirin reduces COX-2 expression and activates p53."]}'
+```
+
+Open the multi-sheet Excel example as a document (the response lists its worksheets in `sections`):
+
+```bash
+curl -s -X POST http://localhost:8080/api/examples/excel_multi_sheet.xlsx/load
 ```
 
 Send two gene lists to Flame 3.0 for human (taxid 9606) and get the link of the new Flame workspace:
@@ -200,15 +317,16 @@ backend/              Python server (FastAPI), managed with uv
   tests/              pytest
 frontend/             web app (React + TypeScript, Vite, pdf.js)
   public/             logos
-  src/                types.ts, api.ts, categories.ts, links.ts (shared contract)
+  src/                types.ts, api.ts, categories.ts, links.ts, sections.ts (shared contract)
                       viewer/ (document viewer, highlights, popups), tables/ (grouping, entity tables),
                       flame/ (Send to Flame), pages/ (Help, About), components/
-examples/             example input files of every supported type
-docs/ARCHITECTURE.md  design, API, entity categories, grouping rules
+examples/             the 13 bundled example files
+docs/                 ARCHITECTURE.md (design, API, categories, grouping, hardening), images/
+Supplementary_Material/  supplementary material of the OnTheFly 2.0 paper
 Dockerfile, docker-compose.yml
 ```
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how annotation, offsets, grouping and the Flame
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how annotation, offsets, grouping, sheets and the Flame
 hand-off work.
 
 ## Tests

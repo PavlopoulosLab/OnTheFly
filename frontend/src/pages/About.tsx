@@ -53,7 +53,7 @@ export default function About({ config }: { config: AppConfig | null }) {
       <section className="doc-section" aria-labelledby="about-flame">
         <h2 id="about-flame">Enrichment analysis: Flame 3.0</h2>
         <div className="about-flame">
-          <img src={asset('flame-logo.png')} alt="Flame 3.0 logo" width={53} height={80} />
+          <img src={asset('flame-logo-small.png')} alt="Flame 3.0 logo" width={53} height={80} />
           <p>
             Functional enrichment, literature enrichment and interaction networks, which were part of OnTheFly 2.0, are
             now done by <ExtLink href={flameUrl}>Flame 3.0</ExtLink>, the lab’s toolkit for gene list analysis. Select
@@ -76,7 +76,7 @@ export default function About({ config }: { config: AppConfig | null }) {
         <h2 id="about-related">Related software</h2>
         <ul>
           <li>
-            <ExtLink href="https://flame-enricher.org">Flame 3.0</ExtLink>: functional and literature enrichment,
+            <ExtLink href="https://flame-enrich.org">Flame 3.0</ExtLink>: functional and literature enrichment,
             networks, regulators and drugs for gene lists.
           </li>
           <li>

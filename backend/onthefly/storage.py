@@ -48,6 +48,34 @@ def file_extension(name: str) -> str:
 class DocumentStore:
     def __init__(self, root: Path):
         self.root = Path(root)
+        self._usage: tuple[float, int] | None = None  # (time measured, bytes)
+
+    def usage_bytes(self, max_age_s: float = 5.0) -> int:
+        """Total size of the files under the storage root (re-measured at most every `max_age_s` seconds)."""
+        now = time.monotonic()
+        if self._usage is not None and now - self._usage[0] < max_age_s:
+            return self._usage[1]
+        total = 0
+        stack = [self.root]
+        while stack:
+            try:
+                with os.scandir(stack.pop()) as entries:
+                    for entry in entries:
+                        try:
+                            if entry.is_dir(follow_symlinks=False):
+                                stack.append(Path(entry.path))
+                            elif entry.is_file(follow_symlinks=False):
+                                total += entry.stat(follow_symlinks=False).st_size
+                        except OSError:
+                            continue
+            except OSError:
+                continue
+        self._usage = (now, total)
+        return total
+
+    def forget_usage(self) -> None:
+        """Measure again on the next usage_bytes() call (after documents were added or removed)."""
+        self._usage = None
 
     def ensure_root(self) -> None:
         self.root.mkdir(parents=True, exist_ok=True)
@@ -94,6 +122,7 @@ class DocumentStore:
         if directory is None:
             return False
         shutil.rmtree(directory, ignore_errors=True)
+        self.forget_usage()
         return True
 
     def cleanup(self, max_age_hours: float, now: float | None = None) -> int:
@@ -112,6 +141,7 @@ class DocumentStore:
             except OSError:
                 continue
         if removed:
+            self.forget_usage()
             log.info("retention cleanup removed %d document(s)", removed)
         return removed
 

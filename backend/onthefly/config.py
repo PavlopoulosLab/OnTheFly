@@ -23,7 +23,8 @@ VERSION = __version__
 USER_AGENT = f"OnTheFly/{VERSION} (+https://github.com/PavlopoulosLab/OnTheFly)"
 
 # Extension -> SourceFormat (frontend/src/types.ts). The groups follow the product requirements:
-# office texts, spreadsheets ("table"), flat text (txt/tsv/csv), images, PostScript, XML and PDF.
+# office texts, spreadsheets ("table", read with python-calamine: no LibreOffice needed), flat text
+# (txt/tsv/csv), images, PostScript, XML and PDF.
 EXTENSION_FORMATS: dict[str, str] = {
     ".pdf": "pdf",
     ".doc": "office",
@@ -32,6 +33,7 @@ EXTENSION_FORMATS: dict[str, str] = {
     ".rtf": "office",
     ".xls": "table",
     ".xlsx": "table",
+    ".xlsm": "table",
     ".ods": "table",
     ".txt": "text",
     ".tsv": "text",
@@ -131,14 +133,30 @@ class Settings:
     retention_hours: int = 24
     convert_timeout_s: int = 180
     static_dir: Path = BACKEND_DIR.parent / "frontend" / "dist"
+    examples_dir: Path = BACKEND_DIR.parent / "examples"
+    # Total size of everything under storage_dir; new documents are refused (HTTP 507) beyond it.
+    max_storage_mb: int = 2048
+    # Largest converted PDF that is kept (LibreOffice/OCR output can be much larger than the input).
+    max_pdf_mb: int = 100
     tagger_url: str = "https://tagger.jensenlab.org"
     string_url: str = "https://string-db.org"
-    flame_url: str = "https://flame-enricher.org"
+    flame_url: str = "https://flame-enrich.org"
+    # Public address of Flame when it differs from flame_url (e.g. flame_url is an internal address);
+    # workspace links Flame returns must point to one of these two hosts.
+    flame_public_url: str | None = None
     converters: Converters = field(default_factory=Converters.detect)
 
     @property
     def max_file_bytes(self) -> int:
         return self.max_file_mb * 1024 * 1024
+
+    @property
+    def max_storage_bytes(self) -> int:
+        return self.max_storage_mb * 1024 * 1024
+
+    @property
+    def max_pdf_bytes(self) -> int:
+        return self.max_pdf_mb * 1024 * 1024
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -147,6 +165,11 @@ class Settings:
         static_dir = Path(static) if static else BACKEND_DIR.parent / "frontend" / "dist"
         if not static_dir.is_absolute():
             static_dir = (BACKEND_DIR / static_dir).resolve()
+        examples = os.environ.get("ONTHEFLY_EXAMPLES_DIR", "").strip()
+        examples_dir = Path(examples) if examples else BACKEND_DIR.parent / "examples"
+        if not examples_dir.is_absolute():
+            examples_dir = (BACKEND_DIR / examples_dir).resolve()
+        public = os.environ.get("FLAME_PUBLIC_URL", "").strip().rstrip("/")
         return cls(
             max_file_mb=_env_int("ONTHEFLY_MAX_FILE_MB", 10),
             max_files=_env_int("ONTHEFLY_MAX_FILES", 10),
@@ -154,9 +177,13 @@ class Settings:
             retention_hours=_env_int("ONTHEFLY_RETENTION_HOURS", 24),
             convert_timeout_s=_env_int("ONTHEFLY_CONVERT_TIMEOUT_S", 180, minimum=5),
             static_dir=static_dir,
+            examples_dir=examples_dir,
+            max_storage_mb=_env_int("ONTHEFLY_MAX_STORAGE_MB", 2048),
+            max_pdf_mb=_env_int("ONTHEFLY_MAX_PDF_MB", 100),
             tagger_url=os.environ.get("TAGGER_URL", "https://tagger.jensenlab.org").rstrip("/"),
             string_url=os.environ.get("STRING_URL", "https://string-db.org").rstrip("/"),
-            flame_url=os.environ.get("FLAME_URL", "https://flame-enricher.org").rstrip("/"),
+            flame_url=os.environ.get("FLAME_URL", "https://flame-enrich.org").rstrip("/"),
+            flame_public_url=public or None,
             converters=Converters.detect(),
         )
 

@@ -30,6 +30,8 @@ export interface PdfPageProps {
   pageRef: (index: number, el: HTMLDivElement | null) => void
   /** Called after highlights were (re)applied to this page's text layer, or with null when it is torn down. */
   onLayer: (index: number, layer: HTMLElement | null) => void
+  /** Called when the canvas or text layer of this page cannot be rendered (cancellations are not reported). */
+  onRenderError: (index: number, err: unknown) => void
 }
 
 interface LayerState {
@@ -50,6 +52,8 @@ function PdfPage(props: PdfPageProps) {
   scaleRef.current = scale
   const onLayerRef = useRef(props.onLayer)
   onLayerRef.current = props.onLayer
+  const onErrorRef = useRef(props.onRenderError)
+  onErrorRef.current = props.onRenderError
   const [rendered, setRendered] = useState(false)
   const [renderError, setRenderError] = useState(false)
   // Bumped when a text layer finished rendering, so the highlight effects run for it.
@@ -104,6 +108,7 @@ function PdfPage(props: PdfPageProps) {
       if (cancelled || err instanceof pdfjsLib.RenderingCancelledException) return
       console.error(`Rendering page ${index + 1} failed`, err)
       setRenderError(true)
+      onErrorRef.current(index, err)
     })
     return () => {
       cancelled = true
@@ -135,6 +140,7 @@ function PdfPage(props: PdfPageProps) {
     })().catch((err: unknown) => {
       if (cancelled || err instanceof pdfjsLib.AbortException) return
       console.error(`Text layer of page ${index + 1} failed`, err)
+      onErrorRef.current(index, err)
     })
     return () => {
       cancelled = true
@@ -177,15 +183,9 @@ function PdfPage(props: PdfPageProps) {
     '--scale-factor': String(scale),
   } as CSSProperties
 
+  // No landmark per page: the viewer is a single labelled region, and the page text is read in order.
   return (
-    <div
-      className="otf-page"
-      style={style}
-      data-page={index}
-      ref={setPageEl}
-      aria-label={`Page ${index + 1}`}
-      role="region"
-    >
+    <div className="otf-page" style={style} data-page={index} ref={setPageEl}>
       <div ref={canvasHost} className="otf-canvas-host" />
       <div ref={layerHost} className="otf-layer-host" />
       {!rendered && (
