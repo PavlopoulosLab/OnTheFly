@@ -97,7 +97,8 @@ ENV PATH="/app/backend/.venv/bin:${PATH}" \
     ONTHEFLY_STATIC_DIR=/app/frontend/dist \
     ONTHEFLY_STORAGE_DIR=/data \
     ONTHEFLY_EXAMPLES_DIR=/app/examples \
-    FORWARDED_ALLOW_IPS="*"
+    MALLOC_ARENA_MAX=2 \
+    FORWARDED_ALLOW_IPS="127.0.0.1"
 
 USER onthefly
 
@@ -107,7 +108,8 @@ VOLUME ["/data"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD ["python", "-c", "import urllib.request, sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/api/health', timeout=4).status == 200 else 1)"]
 
-# --proxy-headers: honour X-Forwarded-Proto/-For from the reverse proxy in front of the container, from
-# the addresses in FORWARDED_ALLOW_IPS (read by uvicorn; "*" because a proxy's address on a Docker network
-# is not known in advance; narrow it if the container port is reachable without the proxy).
+# --proxy-headers: honour X-Forwarded-Proto/-For from the reverse proxy in front of the container, but only
+# from the addresses in FORWARDED_ALLOW_IPS (read by uvicorn). Set it to the proxy's address or Docker
+# network (docker-compose.yml); trusting every address ("*") would let clients choose the address that the
+# per-client limits count.
 CMD ["uvicorn", "onthefly.main:app", "--host", "0.0.0.0", "--port", "8080", "--proxy-headers"]

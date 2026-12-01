@@ -22,15 +22,20 @@ export function sameCategories(a: readonly CategoryKey[], b: readonly CategoryKe
   return b.every((k) => set.has(k))
 }
 
+/** The organism a document is annotated with: its own choice, else the default (`settings.taxid`). */
+export function organismOf(doc: LoadedDocument, settings: AnnotationSettings): number {
+  return doc.organism ?? settings.taxid
+}
+
 /**
- * Whether a document should be (re-)annotated with the given settings: its text is known and it is
- * not annotated yet, failed, or was annotated with another organism or other categories.
+ * Whether a document should be (re-)annotated: its text is known and it is not annotated yet, failed, or was
+ * annotated with another organism than its own, or with other categories than the current ones.
  */
 export function needsAnnotation(doc: LoadedDocument, settings: AnnotationSettings): boolean {
   if (!doc.pageTexts) return false
   if (doc.status === 'annotating') return false
   if (doc.status !== 'annotated') return true
-  return doc.taxid !== settings.taxid || !sameCategories(doc.categories ?? [], settings.categories)
+  return doc.taxid !== organismOf(doc, settings) || !sameCategories(doc.categories ?? [], settings.categories)
 }
 
 /** Annotation used when a document has no text at all (nothing to send to the tagger). */
@@ -126,6 +131,13 @@ export function groupCategories(defs: CategoryDef[] = CATEGORIES): { group: Cate
 export function organismLabel(o: Organism): string {
   const common = o.common && o.common !== o.species ? ` (${o.common})` : ''
   return `${o.species}${common} – ${o.taxid}`
+}
+
+/** Short name of an organism for labels: "Homo sapiens (Human)", or "NCBI taxon 1234" for a custom id. */
+export function organismName(organisms: Organism[], taxid: number): string {
+  const o = organisms.find((x) => x.taxid === taxid)
+  if (!o) return taxid === 9606 ? 'Homo sapiens (Human)' : `NCBI taxon ${taxid}`
+  return o.common && o.common !== o.species ? `${o.species} (${o.common})` : o.species
 }
 
 /** Organisms matching every word of the query (species, common name or taxid); common organisms first. */

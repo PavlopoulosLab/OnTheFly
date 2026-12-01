@@ -1,17 +1,18 @@
 import { useEffect, useState } from 'react'
 
-/** Pages of the app, addressed as #/annotate, #/help and #/about (no router library). */
-export type Route = 'annotate' | 'help' | 'about'
+/** Pages of the app, addressed as #/annotate, #/flame, #/help and #/about (no router library). */
+export type Route = 'annotate' | 'flame' | 'help' | 'about'
 
 export const ROUTES: { route: Route; label: string }[] = [
   { route: 'annotate', label: 'Annotate' },
+  { route: 'flame', label: 'Flame lists' },
   { route: 'help', label: 'Help' },
   { route: 'about', label: 'About' },
 ]
 
 export function parseHash(hash: string): Route {
   const name = hash.replace(/^#\/?/, '').split(/[/?]/)[0].toLowerCase()
-  return name === 'help' || name === 'about' ? name : 'annotate'
+  return name === 'help' || name === 'about' || name === 'flame' ? name : 'annotate'
 }
 
 export const hrefOf = (route: Route) => `#/${route}`
@@ -26,7 +27,7 @@ export function pathRedirect(pathname: string, search: string, hash: string, bas
   const root = base.endsWith('/') ? base : `${base}/`
   if (!pathname.startsWith(root)) return null
   const name = pathname.slice(root.length).replace(/\/+$/, '').toLowerCase()
-  if (name !== 'help' && name !== 'about' && name !== 'annotate') return null
+  if (name !== 'help' && name !== 'about' && name !== 'annotate' && name !== 'flame') return null
   return `${root}${search}${hrefOf(name)}`
 }
 

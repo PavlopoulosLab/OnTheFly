@@ -15,8 +15,9 @@ services:
     image: onthefly:3.0.0
     container_name: onthefly
     ports:
-      # Behind a reverse proxy on the same host, bind to loopback only: "127.0.0.1:8080:8080".
-      - "${ONTHEFLY_HTTP_PORT:-8080}:8080"
+      # Loopback only by default: put a reverse proxy (HTTPS) in front on a public server. To listen on all
+      # interfaces anyway, set ONTHEFLY_BIND=0.0.0.0.
+      - "${ONTHEFLY_BIND:-127.0.0.1}:${ONTHEFLY_HTTP_PORT:-8080}:8080"
     environment:
       ONTHEFLY_MAX_FILE_MB: ${ONTHEFLY_MAX_FILE_MB:-50}
       ONTHEFLY_MAX_FILES: ${ONTHEFLY_MAX_FILES:-30}
@@ -30,6 +31,12 @@ services:
       STRING_URL: ${STRING_URL:-https://string-db.org}
       FLAME_URL: ${FLAME_URL:-https://flame-enrich.org}
       FLAME_PUBLIC_URL: ${FLAME_PUBLIC_URL:-}
+      # Addresses of the reverse proxy whose X-Forwarded-For header is trusted (per-client limits use it).
+      # A proxy in another container reaches this one from the Docker network: e.g. FORWARDED_ALLOW_IPS=172.18.0.0/16.
+      # Never "*" when the port is reachable without the proxy: clients could then pick their own address.
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
+      ONTHEFLY_RATE_LIMITS: ${ONTHEFLY_RATE_LIMITS:-1}
+      ONTHEFLY_OCR_THREADS: ${ONTHEFLY_OCR_THREADS:-2}
     volumes:
       - onthefly-data:/data
     # No extra privileges: the server runs as an unprivileged user (uid 10001) on an unprivileged port,
@@ -41,6 +48,10 @@ services:
     # A small init process reaps the LibreOffice/Ghostscript/OCR child processes; pids_limit caps runaway forks.
     init: true
     pids_limit: 512
+    # Resource ceilings for the whole container (at most 3 conversions run at once; OCR of a page needs
+    # about 1 GB at peak). Raise them on a large server.
+    mem_limit: ${ONTHEFLY_MEM_LIMIT:-6g}
+    cpus: ${ONTHEFLY_CPUS:-4}
     # Optional: a read-only root file system. Everything the app writes goes to /data, /tmp and the
     # LibreOffice profile in /home/onthefly, so these need to stay writable:
     # read_only: true

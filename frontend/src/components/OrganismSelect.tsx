@@ -7,6 +7,8 @@ interface OrganismSelectProps {
   value: number
   onChange: (taxid: number) => void
   disabled?: boolean
+  /** Visible label (default: "Organism (for genes/proteins)"). */
+  label?: React.ReactNode
 }
 
 type Option = { kind: 'organism'; organism: Organism } | { kind: 'taxid'; taxid: number }
@@ -15,7 +17,7 @@ type Option = { kind: 'organism'; organism: Organism } | { kind: 'taxid'; taxid:
  * Searchable organism picker (ARIA combobox with a list box). Typing filters by species, common name or
  * taxonomy id; a number that is not in the list can be used as a custom taxonomy id.
  */
-export default function OrganismSelect({ organisms, value, onChange, disabled }: OrganismSelectProps) {
+export default function OrganismSelect({ organisms, value, onChange, disabled, label }: OrganismSelectProps) {
   const id = useId()
   const listId = `${id}-list`
   const [open, setOpen] = useState(false)
@@ -93,7 +95,11 @@ export default function OrganismSelect({ organisms, value, onChange, disabled }:
   return (
     <div className="combobox">
       <label htmlFor={id} className="field-label">
-        Organism <span className="field-hint">(for genes/proteins)</span>
+        {label ?? (
+          <>
+            Organism <span className="field-hint">(for genes/proteins)</span>
+          </>
+        )}
       </label>
       <div className="combobox-control">
         <input

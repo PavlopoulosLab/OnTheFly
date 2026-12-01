@@ -9,8 +9,10 @@ recognised text is written as *invisible* text placed over each word it was read
 box per word): font size from the box height, horizontal stretching to the box width, and a real space
 between words so that the tagger sees word boundaries. pdf.js then puts its text spans where the words are.
 
-Models (about 30 MB) are downloaded by RapidOCR on first use into its package directory; the Docker image
-downloads them at build time (`python -m onthefly.ocr --download`).
+Models (about 30 MB) are fetched once with `python -m onthefly.ocr --download` (the Docker image does this at
+build time) into RapidOCR's package directory, or ONTHEFLY_OCR_MODEL_DIR. Their SHA-256 is checked against the
+values pinned below; the server never downloads models while serving, and OCR is reported as unavailable when
+a model is missing or does not match.
 
   - images (.png .jpg .bmp .tif, every TIFF page): a new PDF page per image, image + invisible text;
   - scanned PDFs (and PostScript without text): pages without text are rendered (pypdfium2), OCR'd, and an
@@ -22,9 +24,13 @@ wall-clock timeout), never inside the server process.
 
 from __future__ import annotations
 
+import hashlib
 import io
+import os
 import re
 from dataclasses import dataclass
+from functools import lru_cache
+from importlib.util import find_spec
 from pathlib import Path
 
 from fpdf import FPDF
@@ -37,8 +43,10 @@ from .config import FONTS_DIR
 MIN_SCORE = 0.5
 # Pillow refuses images with more pixels than this (decompression bombs); 60 MP ≈ A4 at 600 dpi.
 MAX_PIXELS = 60_000_000
-# Multi-page TIFFs and scanned PDFs: OCR at most this many pages.
+# Multi-page TIFFs and scanned PDFs: OCR at most this many pages, and at most this many pixels in all
+# (about 75 A4 pages at 200 dpi); the rest of the document is kept without recognised text.
 MAX_OCR_PAGES = 200
+OCR_PIXEL_BUDGET = 300_000_000
 # Scanned PDF pages are rendered at this resolution for OCR (the original page is kept).
 RENDER_DPI = 200
 # Resolution assumed for images without a usable one (screenshots, web images).
@@ -48,6 +56,15 @@ FONT = "ocr"
 Image.MAX_IMAGE_PIXELS = MAX_PIXELS
 
 _engine = None
+
+# PP-OCRv6 "small" models of RapidOCR 3.10.0 (rapidocr/default_models.yaml): file name -> SHA-256.
+MODELS = {
+    "det": ("PP-OCRv6_det_small.onnx", "090f04abcd9d9a7498bc4ebf677e4cb9bdce1fe4197ddb7e529f1ef44e1ff94f"),
+    "rec": ("PP-OCRv6_rec_small.onnx", "6f327246b50388f3c176ae304bd95767ea6dc0c9ae92153ef8cbe210b3c14884"),
+}
+MODEL_URL = "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv6/{kind}/{name}"
+# ONNX Runtime threads per OCR process (at most 3 conversions run at once).
+DEFAULT_THREADS = 2
 
 
 class OcrError(Exception):
@@ -74,11 +91,61 @@ class OcrLine:
     words: list[OcrWord]
 
 
+def model_dir() -> Path | None:
+    configured = os.environ.get("ONTHEFLY_OCR_MODEL_DIR", "").strip()
+    if configured:
+        return Path(configured)
+    spec = find_spec("rapidocr")
+    if spec is None or not spec.origin:
+        return None
+    return Path(spec.origin).parent / "models"
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        for block in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+@lru_cache(maxsize=4)
+def _verified(path: Path, expected: str, size: int, mtime: float) -> bool:
+    return _sha256(path) == expected
+
+
+def models_ready() -> bool:
+    """True when RapidOCR is installed and both model files are present with the pinned SHA-256."""
+    root = model_dir()
+    if root is None or find_spec("rapidocr") is None:
+        return False
+    for name, sha in MODELS.values():
+        path = root / name
+        if not path.is_file():
+            return False
+        st = path.stat()
+        if not _verified(path, sha, st.st_size, st.st_mtime):
+            return False
+    return True
+
+
+def _threads() -> int:
+    try:
+        return max(1, int(os.environ.get("ONTHEFLY_OCR_THREADS", "") or DEFAULT_THREADS))
+    except ValueError:
+        return DEFAULT_THREADS
+
+
 def engine_params() -> dict:
     from rapidocr import LangDet, LangRec, ModelType, OCRVersion
 
+    root = model_dir() or Path(".")
     return {
         "Global.use_cls": False,  # no PP-OCRv6 orientation model; pages are rendered upright
+        "Det.model_path": str(root / MODELS["det"][0]),
+        "Rec.model_path": str(root / MODELS["rec"][0]),
+        "EngineConfig.onnxruntime.intra_op_num_threads": _threads(),
+        "EngineConfig.onnxruntime.inter_op_num_threads": 1,
         "Det.ocr_version": OCRVersion.PPOCRV6,
         "Det.model_type": ModelType.SMALL,
         "Det.lang_type": LangDet.EN,
@@ -95,6 +162,8 @@ def _get_engine():
 
         from rapidocr import RapidOCR
 
+        if not models_ready():
+            raise OcrError("Text recognition is not available: the OCR models are missing or damaged.")
         logging.getLogger("RapidOCR").setLevel(logging.WARNING)
         _engine = RapidOCR(params=engine_params())
     return _engine
@@ -212,12 +281,16 @@ def ocr_image_to_pdf(src: Path, out_pdf: Path) -> dict:
     pdf = _new_pdf()
     total_lines = 0
     pages = 0
+    pixels = 0
+    truncated = False
     with img:
         for frame in ImageSequence.Iterator(img):
-            if pages >= MAX_OCR_PAGES:
-                break
             if frame.width * frame.height > MAX_PIXELS:
                 raise OcrError("The image is too large (too many pixels) to process.")
+            pixels += frame.width * frame.height
+            if pages >= MAX_OCR_PAGES or (pages > 0 and pixels > OCR_PIXEL_BUDGET):
+                truncated = True
+                break
             rgb = flatten(frame)
             dpi = _dpi_of(frame)
             scale = 72.0 / dpi
@@ -238,7 +311,7 @@ def ocr_image_to_pdf(src: Path, out_pdf: Path) -> dict:
     if pages == 0:
         raise OcrError("The image has no pages.")
     pdf.output(str(out_pdf))
-    return {"lines": total_lines, "pages": pages}
+    return {"lines": total_lines, "pages": pages, "truncated": truncated}
 
 
 def _page_has_text(page) -> bool:
@@ -250,18 +323,31 @@ def _page_has_text(page) -> bool:
 
 
 def ocr_pdf(in_pdf: Path, out_pdf: Path) -> dict:
-    """Add an invisible OCR text layer to the pages of `in_pdf` that have no text. Returns {"ocr_pages", "pages"}."""
+    """Add an invisible OCR text layer to the pages of `in_pdf` that have no text.
+
+    Returns {"ocr_pages", "pages", "truncated"}; truncated is true when MAX_OCR_PAGES or OCR_PIXEL_BUDGET
+    stopped recognition before the last page.
+    """
+    from pypdf import PdfReader, PdfWriter, apply_configuration
+
+    from .convert import PYPDF_LIMITS
+
+    with apply_configuration(**PYPDF_LIMITS):
+        return _ocr_pdf(in_pdf, out_pdf, PdfReader, PdfWriter)
+
+
+def _ocr_pdf(in_pdf: Path, out_pdf: Path, PdfReader, PdfWriter) -> dict:  # noqa: N803 - classes passed in
     import pypdfium2 as pdfium
-    from pypdf import PdfReader, PdfWriter
 
     reader = PdfReader(str(in_pdf), strict=False)
     writer = PdfWriter(clone_from=reader)
     doc = pdfium.PdfDocument(str(in_pdf))
+    rendered = 0  # pages rendered for OCR, with or without recognised text
     ocr_pages = 0
+    pixels = 0
+    truncated = False
     try:
         for index, page in enumerate(writer.pages):
-            if ocr_pages >= MAX_OCR_PAGES:
-                break
             if _page_has_text(reader.pages[index]):
                 continue
             pdf_page = doc[index]
@@ -269,6 +355,11 @@ def ocr_pdf(in_pdf: Path, out_pdf: Path) -> dict:
             scale = RENDER_DPI / 72.0
             if page_w * page_h * scale * scale > MAX_PIXELS:
                 scale = (MAX_PIXELS / (page_w * page_h)) ** 0.5
+            if rendered >= MAX_OCR_PAGES or (rendered > 0 and pixels + page_w * page_h * scale * scale > OCR_PIXEL_BUDGET):
+                truncated = True
+                break
+            rendered += 1
+            pixels += int(page_w * page_h * scale * scale)
             # pypdfium2 renders the page as shown (crop box, rotation applied); the overlay is drawn in that
             # displayed orientation, so its size comes from the rendered image, not from the unrotated page.
             bitmap = pdf_page.render(scale=scale)
@@ -292,13 +383,31 @@ def ocr_pdf(in_pdf: Path, out_pdf: Path) -> dict:
         doc.close()
     with open(out_pdf, "wb") as fh:
         writer.write(fh)
-    return {"ocr_pages": ocr_pages, "pages": len(writer.pages)}
+    return {"ocr_pages": ocr_pages, "pages": len(writer.pages), "truncated": truncated}
 
 
 def download_models() -> None:
-    """Fetch the OCR models now (Docker build), instead of on the first OCR request."""
-    img = Image.new("RGB", (64, 32), "white")
-    recognise(img)
+    """Fetch the OCR models (Docker build, or once after installing) and check their SHA-256."""
+    import urllib.request
+
+    root = model_dir()
+    if root is None:
+        raise SystemExit("RapidOCR is not installed (pip install rapidocr onnxruntime).")
+    root.mkdir(parents=True, exist_ok=True)
+    for kind, (name, sha) in MODELS.items():
+        path = root / name
+        if path.is_file() and _sha256(path) == sha:
+            continue
+        part = path.with_suffix(".part")
+        with urllib.request.urlopen(MODEL_URL.format(kind=kind, name=name), timeout=120) as resp, part.open("wb") as fh:  # noqa: S310 - fixed https URL
+            while block := resp.read(1 << 20):
+                fh.write(block)
+        if _sha256(part) != sha:
+            part.unlink(missing_ok=True)
+            raise SystemExit(f"{name}: the downloaded file does not have the expected SHA-256; not installed.")
+        part.replace(path)
+    _verified.cache_clear()
+    recognise(Image.new("RGB", (64, 32), "white"))
 
 
 def _unrotation(rotation: int, w: float, h: float):

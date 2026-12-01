@@ -32,7 +32,16 @@ export default function AnnotationOptions({
 
   return (
     <div className="options">
-      <OrganismSelect organisms={organisms} value={taxid} onChange={onTaxid} />
+      <OrganismSelect
+        organisms={organisms}
+        value={taxid}
+        onChange={onTaxid}
+        label={
+          <>
+            Default organism <span className="field-hint">(for new documents; each document has its own)</span>
+          </>
+        }
+      />
       {organismsError && (
         <p className="notice notice-warn">
           The organism list could not be loaded ({organismsError}). You can still type a numeric NCBI taxonomy id.

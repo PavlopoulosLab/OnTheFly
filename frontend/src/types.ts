@@ -42,6 +42,8 @@ export interface AnnotateRequest {
   categories: CategoryKey[]
   /** One string per PDF page, built from pdf.js textContent: item.str + (item.hasEOL ? '\n' : ''). */
   pages: string[]
+  /** Index of pages[0] in the document, when a long document is sent in several requests. */
+  pageOffset?: number
 }
 
 export interface AnnotateResponse {
@@ -176,6 +178,8 @@ export interface LoadedDocument {
   /** Page texts extracted by the viewer (set once the PDF is loaded). */
   pageTexts?: string[]
   annotation?: AnnotateResponse
+  /** Organism chosen for this document (asked when it is added; can be changed): genes/proteins of it are tagged. */
+  organism?: number
   /** Settings used for the current annotation. */
   taxid?: number
   categories?: CategoryKey[]

@@ -385,11 +385,13 @@ class TaggerClient:
             return result
         raise TaggerError(last_error)
 
-    async def annotate(self, taxid: int, categories: list[str], pages: list[str]) -> dict:
+    async def annotate(self, taxid: int, categories: list[str], pages: list[str], page_offset: int = 0) -> dict:
         """Annotate pages; returns an AnnotateResponse dict (frontend/src/types.ts).
 
         Short pages are packed into shared requests; at most `concurrency` requests run at a time in the
         whole process. After `deadline_s` seconds the pages done so far are returned with warnings.
+        `page_offset`: index of pages[0] in the whole document (long documents come in several requests);
+        only used to number pages in warnings.
         """
         codes = entity_types_for(taxid, categories)
         out_pages: list[dict] = [{"matches": []} for _ in pages]
@@ -475,7 +477,7 @@ class TaggerClient:
         for page_index in sorted(failed_pages):
             by_reason.setdefault(failed_pages[page_index], []).append(page_index)
         for reason, failed in by_reason.items():
-            warnings.append(f"{_page_list(failed)} could not be annotated: {reason}.")
+            warnings.append(f"{_page_list([p + page_offset for p in failed])} could not be annotated: {reason}.")
         if dropped:
             warnings.append(f"{dropped} match(es) were left out because their position could not be determined exactly.")
             log.warning("tagger: dropped %d unalignable matches", dropped)

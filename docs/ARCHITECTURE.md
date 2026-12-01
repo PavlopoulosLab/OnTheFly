@@ -94,15 +94,26 @@ Every uploaded file, pasted text or example is its own document tab. A spreadshe
 sheet tabs inside its document tab (from `DocumentInfo.sections`); the viewer shows the pages of the
 active sheet. Mentions know their page, so they map to a sheet.
 
+Every document has its own organism (`LoadedDocument.organism`, an NCBI taxonomy id), asked for in a dialog
+(`OrganismDialog.tsx`) before files, pasted text or examples are added: one organism for all of them, or one
+each. The organism selector in the sidebar is only the default for new documents. "Change organism and annotate
+again" (under the document tabs and in the document list) sets a document's organism and re-annotates that
+document only; `docState.organismOf` gives the organism a document is annotated with.
+
 ## Sending to Flame
 
 Only gene/protein identifiers can be sent. The server posts to Flame's v2-compatible endpoint
 `POST {FLAME_URL}/api/legacy` with body `{"<list name>": ["ENSP…", …], …, "organism": <taxid>}`. Flame
 creates a fresh anonymous workspace, resolves the identifiers itself (`USERINPUT`), and returns
 `{"workspace": "…", "url": "…/w/<id>", "lists": […]}`; the browser opens that link. The call goes through
-the OnTheFly server because Flame sends no CORS headers. The Send to Flame panel lists every annotated document (and every sheet of a workbook) with its number
-of selected genes; the user ticks any number of them (Select all / none) and sends them **in one call**,
-so Flame opens a single workspace holding all lists. Lists: one per ticked document/sheet (named
+the OnTheFly server because Flame sends no CORS headers.
+
+Two entry points use this call. Each document's (or sheet's) Entities tab has a **Send to Flame** button
+(`flame/QuickFlame.tsx`) that sends one list with that tab's genes only: the selected ones, or all genes recognised
+unambiguously when none is selected, for the document's own organism. Combining several documents is a separate,
+global page, **Flame lists** (`#/flame`, `pages/FlameLists.tsx` around `flame/SendToFlame.tsx`): it lists every
+annotated document (and every sheet of a workbook) with its number of selected genes; the user ticks any number
+of them (Select all / none) and sends them **in one call**, so Flame opens a single workspace holding all lists. Lists: one per ticked document/sheet (named
 `file` or `file › sheet`, only the selected genes that occur there) or one merged, de-duplicated list
 (user's choice). Organisms Flame does not support are flagged in the UI
 (`organisms.json` → `inFlame`).
@@ -192,12 +203,19 @@ Uploaded files are untrusted. The server limits what one request or one file can
 | XML pretty-printing | only up to 1,500,000 characters; larger files are shown as they are | `render.MAX_PRETTY_XML_CHARS` |
 | Parsing in a separate process | pypdf, python-calamine and the OCR (RapidOCR, pypdfium2) run in `onthefly.worker` with a wall-clock timeout and an address-space limit (`ONTHEFLY_WORKER_MEMORY_MB`, default 2048; OCR: `ONTHEFLY_OCR_MEMORY_MB`, default 8192); images over 60 megapixels and TIFFs over 200 pages are refused or cut | `worker.py`, `ocr.py` |
 | Converted PDF size | ≤ `ONTHEFLY_MAX_PDF_MB` (100) | `config.py` |
-| JSON bodies (checked before parsing; 413 above) | `/api/annotate` 64 MB (and ≤ 20,000,000 characters), `/api/resolve` 512 KB (≤ 2,000 ids), `/api/flame` 8 MB (≤ 10 lists, ≤ 20,000 ids per list); pasted text ≤ `ONTHEFLY_MAX_FILE_MB` | `main.BODY_LIMITS` |
+| JSON bodies (checked before parsing; 413 above) | `/api/annotate` ≤ 3,000,000 characters per request (the web app sends long documents in batches of ≤ 2,500,000, `annotateBatches.ts`, with `pageOffset`), `/api/resolve` 512 KB (≤ 2,000 ids), `/api/flame` 8 MB (≤ 10 lists, ≤ 20,000 ids per list); pasted text ≤ `ONTHEFLY_MAX_FILE_MB` | `main.BODY_LIMITS` |
 | Storage quota | everything under `ONTHEFLY_STORAGE_DIR` ≤ `ONTHEFLY_MAX_STORAGE_MB` (10240); new documents get 507 when full; expired documents are removed by a periodic cleanup | `main.py`, `storage.py` |
-| Conversions | at most 3 at a time; each within `ONTHEFLY_CONVERT_TIMEOUT_S` (spreadsheets 120 s) | `main.CONCURRENT_CONVERSIONS` |
+| Conversions | at most 3 at a time; one overall deadline per conversion, `ONTHEFLY_CONVERT_TIMEOUT_S`, shared by all its steps (each step's own timeout is shortened to what is left); stopped, and its process group killed, when the client disconnects | `main.CONCURRENT_CONVERSIONS`, `convert.conversion_job` |
+| OCR | ONNX Runtime with 2 threads (`ONTHEFLY_OCR_THREADS`); ≤ 200 pages rendered and ≤ 300 megapixels per document (blank pages count), the rest kept without text and a warning; model files checked against pinned SHA-256, never downloaded at run time | `ocr.MAX_OCR_PAGES`, `OCR_PIXEL_BUDGET`, `MODELS` |
+| Per-client limits (429 + `Retry-After`) | ≤ 6 conversions in flight (queued or running) per address; per 10 minutes ≤ 120 conversions, 600 annotate, 600 resolve, 60 Flame requests; in memory, per process; `ONTHEFLY_RATE_LIMITS=0` turns them off. Behind a proxy the address comes from `X-Forwarded-For`, trusted only from `FORWARDED_ALLOW_IPS` | `main.RATE_LIMITS`, `CLIENT_CONVERSIONS`, `security.ClientLimits` |
+| Cross-site requests | POST/PUT/PATCH/DELETE on `/api/` refused (403) when the browser marks them `Sec-Fetch-Site: cross-site`, or (older browsers) their `Origin` is not the host; `/api/documents/text` accepts `application/json` only. Non-browser clients send neither header | `security.CrossSiteGuardMiddleware` |
+| Response headers | `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy: same-origin`; CSP `default-src 'self'`, scripts from the server plus the SHA-256 of the inline theme script of `index.html` (computed at start-up), `frame-ancestors 'none'`, `object-src 'none'`; document PDFs: `CSP: sandbox`, `Cache-Control: private, no-store` | `security.SecurityHeadersMiddleware` |
+| Range requests | multi-range or over-long `Range` headers are dropped (the whole file is sent): quadratic range parsing, CVE-2025-62727; Starlette ≥ 0.49.1 | `security.RangeGuardMiddleware` |
+| API docs | `/api/docs` (Swagger UI from a CDN) only with `ONTHEFLY_API_DOCS=1` | `main.py` |
 | Tagger | ≤ 3 requests in flight for the whole process (all users together), retries with back-off on 403/429/5xx, and a 150 s deadline per annotation request (it then returns what it has, with a warning) | `tagger.CONCURRENCY`, `DEADLINE_S` |
 
 Deployment: the Docker container runs as an unprivileged user with all Linux capabilities dropped and
-`no-new-privileges` (`docker-compose.yml`). The converters need no network; as they share the container with
+`no-new-privileges`, at most 6 GB of memory and 4 CPUs, its port published on 127.0.0.1 only, and
+`MALLOC_ARENA_MAX=2` (`docker-compose.yml`, `Dockerfile`). The converters need no network; as they share the container with
 the server, which must reach the tagger, STRING and Flame, outbound traffic should be restricted to those hosts
 at the host or proxy level.

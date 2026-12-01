@@ -151,7 +151,8 @@ export function formatSurfaces(row: EntityRow, max = Infinity): string {
 // ---------------------------------------------------------------------------
 
 /** Quotes a CSV cell; text cells starting with = + - @ are prefixed with ' so spreadsheets do not run them as formulas. */
-function csvCell(value: string | number): string {
+/** One CSV cell; text starting with = + - @ is prefixed with ' so spreadsheets do not run it as a formula. */
+export function csvCell(value: string | number): string {
   if (typeof value === 'number') return String(value)
   const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value
   return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe

@@ -35,7 +35,7 @@ const SECTIONS = [
   { id: 'help-similarity', title: 'How similar are the documents? (similarity heatmaps)' },
   { id: 'help-selection', title: 'Selecting genes and other entities' },
   { id: 'help-send', title: 'Sending genes to Flame (one or many documents)' },
-  { id: 'help-privacy', title: 'Privacy' },
+  { id: 'help-privacy', title: 'Privacy and fair use' },
   { id: 'help-cite', title: 'How to cite' },
 ]
 
@@ -126,11 +126,7 @@ export default function Help({ config, organisms, examples }: HelpProps) {
       <Section id="help-steps" title="Step by step">
         <ol className="steps-list">
           <li>
-            <strong>Choose the organism and the entity types</strong> under <em>Annotation options</em>. The organism
-            (default: human) decides which genes/proteins are recognised; type a species, common name or NCBI taxonomy id
-            to find it{organisms.length > 0 && <> ({organisms.length} organisms are listed)</>}. Organisms that Flame 3.0
-            does not support are marked <span className="tag tag-warn">not in Flame</span>
-            {notInFlame > 0 && <> ({notInFlame} at present)</>}. All entity types are selected by default.
+            <strong>Choose the entity types</strong> under <em>Annotation options</em> (all are selected by default).
           </li>
           <li>
             <strong>Add documents</strong>: drag files onto the upload area or click <em>Choose files…</em>, paste text
@@ -138,6 +134,20 @@ export default function Help({ config, organisms, examples }: HelpProps) {
             <a href={exampleHref('excel_multi_sheet.xlsx')}>the Excel example with several sheets</a>). Each file
             becomes a document with its own tab. The document list shows the progress of each file; if the server cannot
             convert a file, it shows why.
+          </li>
+          <li>
+            <strong>Choose the organism of the new documents.</strong> Before documents are added, OnTheFly asks which
+            organism's genes/proteins to recognise in them: one organism for all of them, or, with{' '}
+            <em>Choose the organism for each document separately</em>, one each. Type a species, common name or NCBI
+            taxonomy id to find it{organisms.length > 0 && <> ({organisms.length} organisms are listed)</>}. Organisms
+            that Flame 3.0 does not support are marked <span className="tag tag-warn">not in Flame</span>
+            {notInFlame > 0 && <> ({notInFlame} at present)</>}. Documents of different organisms can be open together;
+            the organism under <em>Annotation options</em> is only the one proposed for new documents.
+          </li>
+          <li>
+            <strong>Change a document's organism</strong> at any time with <em>Change organism and annotate again</em>,
+            under the document tabs (or <em>Change</em> next to the organism in the document list). Only that document
+            is annotated again.
           </li>
           <li>
             <strong>Annotation is automatic</strong>: as soon as a document is displayed, its text is sent to the tagger.
@@ -163,13 +173,14 @@ export default function Help({ config, organisms, examples }: HelpProps) {
             similar the documents are, for the term categories you choose.
           </li>
           <li>
-            <strong>Select genes/proteins</strong> with the check boxes, with <em>Select all</em> /{' '}
-            <em>Select none</em>, or in the hover cards, and <strong>send them to Flame 3.0</strong>: tick the documents
-            and sheets whose genes you want and send them all in one go.
+            <strong>Send genes to Flame 3.0</strong>: in a document's <em>Entities</em> tab, <em>Send to Flame</em> sends
+            the genes of that document or sheet (the selected ones, or all recognised genes if none is selected). To
+            combine several documents, open <a href={hrefOf('flame')}>Flame lists</a> in the header, tick the documents
+            and sheets whose selected genes you want, and send them all in one go.
           </li>
           <li>
-            <strong>Changed the options?</strong> After changing the organism or the entity types, click{' '}
-            <em>Re-annotate</em> to annotate all documents again with the new settings.
+            <strong>Changed the entity types?</strong> Click <em>Re-annotate</em> to annotate all documents again with
+            them (each keeps its own organism).
           </li>
           <li>
             <strong>Light or dark?</strong> OnTheFly opens in the light theme. The button at the top right switches
@@ -392,12 +403,21 @@ export default function Help({ config, organisms, examples }: HelpProps) {
             are available.
           </p>
         </div>
+        <h3>One document or sheet</h3>
+        <p>
+          Open its <em>Entities</em> tab and click <em>Send to Flame</em>. One list is sent, named after the document
+          (or “file › sheet”), for the document's organism: the genes you selected in this tab, or, if none is
+          selected, all genes/proteins recognised there unambiguously.
+        </p>
+        <h3>
+          Several documents together: <a href={hrefOf('flame')}>Flame lists</a>
+        </h3>
+        <p>Combining lists from several files is a separate page, opened with <em>Flame lists</em> in the header.</p>
         <ol>
           <li>Select the genes/proteins you are interested in, in as many documents and sheets as you like.</li>
           <li>
-            In the <em>Functional enrichment with Flame 3.0</em> panel below the entity table (in the{' '}
-            <em>Entities</em> tab), every annotated document
-            (and every sheet of a workbook) is listed with the number of selected genes it contains.{' '}
+            On the <a href={hrefOf('flame')}>Flame lists</a> page every annotated document (and every sheet of a
+            workbook) is listed with the number of selected genes it contains.{' '}
             <strong>Tick one or many</strong> of them, or use <em>Select all</em> / <em>Select none</em>.
           </li>
           <li>
@@ -412,13 +432,13 @@ export default function Help({ config, organisms, examples }: HelpProps) {
           </li>
         </ol>
         <p>
-          Flame analyses one organism at a time. If your documents were annotated with different organisms, tick the
-          documents of one organism. Organisms marked <span className="tag tag-warn">not in Flame</span> can be annotated,
+          Flame analyses one organism at a time, so the documents are grouped by their organism and you send the
+          documents of one organism at a time. Organisms marked <span className="tag tag-warn">not in Flame</span> can be annotated,
           but their genes cannot be sent.
         </p>
       </Section>
 
-      <Section id="help-privacy" title="Privacy">
+      <Section id="help-privacy" title="Privacy and fair use">
         <ul>
           <li>
             Uploaded files and pasted text are processed on the OnTheFly server, stored only to convert and show them,
@@ -435,6 +455,15 @@ export default function Help({ config, organisms, examples }: HelpProps) {
             and sheets) sent to Flame 3.0 ({flameHost}).
           </li>
           <li>OnTheFly has no user accounts and does not use cookies or third-party trackers.</li>
+          <li>
+            Document PDFs are not stored in your browser's cache, and other web sites cannot make your browser add,
+            annotate or delete documents here.
+          </li>
+          <li>
+            To share the server fairly, each address may have at most 6 documents converting at the same time and send a
+            limited number of requests per 10 minutes. If you reach a limit, OnTheFly says how long to wait; very large
+            scans are read up to 200 pages.
+          </li>
           <li>
             For confidential documents you can run your own copy of OnTheFly; the source code is on{' '}
             <ExtLink href="https://github.com/PavlopoulosLab/OnTheFly">GitHub</ExtLink>.

@@ -86,6 +86,8 @@ describe('helpers', () => {
   })
   it('quotes CSV cells', () => {
     expect(statsCsv(['a', 'b'], [['x,y', 2]])).toBe('a,b\r\n"x,y",2\r\n')
+    // Spreadsheet formulas are neutralised.
+    expect(statsCsv(['t'], [['=HYPERLINK("x")']])).toBe('t\r\n"\'=HYPERLINK(""x"")"\r\n')
   })
 })
 

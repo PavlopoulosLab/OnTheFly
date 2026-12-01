@@ -2,6 +2,7 @@
 // their active sheets, annotation settings, selection, protein names, legend visibility, entity-panel
 // scope and focus requests.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { annotateInBatches } from './annotateBatches'
 import * as api from './api'
 import { DEFAULT_CATEGORIES, DEFAULT_TAXID } from './categories'
 import AnnotationOptions from './components/AnnotationOptions'
@@ -30,15 +31,19 @@ import {
   emptyAnnotation,
   hasText,
   needsAnnotation,
+  organismName,
+  organismOf,
   presentRefKeys,
   proteinIdsByTaxid,
   pruneSelection,
   toggleKeys,
   type AnnotationSettings,
 } from './components/docState'
+import OrganismDialog, { type OrganismRequest } from './components/OrganismDialog'
 import { useHashRoute } from './components/route'
 import { ThemeContext, useThemeState } from './theme'
 import About from './pages/About'
+import FlameLists from './pages/FlameLists'
 import Help from './pages/Help'
 import { sectionsOf } from './sections'
 import { groupEntities, type Mention } from './tables/grouping'
@@ -73,6 +78,8 @@ type QueuedUpload = {
   localId: string
   /** Show the document as soon as it is ready (first file of a batch). */
   makeActive: boolean
+  /** Organism chosen for the document when it was added. */
+  organism: number
 } & ({ file: File; example?: undefined } | { example: string; file?: undefined })
 
 export default function App() {
@@ -124,6 +131,8 @@ export default function App() {
   const [categories, setCategories] = useState<CategoryKey[]>(DEFAULT_CATEGORIES)
   const [visibleCategories, setVisibleCategories] = useState<ReadonlySet<CategoryKey>>(() => new Set(DEFAULT_CATEGORIES))
   const [scope, setScope] = useState<EntityScope>('document')
+  // "Which organism?" dialogs waiting for an answer (shown one at a time).
+  const [organismRequests, setOrganismRequests] = useState<(OrganismRequest & { resolve: (c: Record<string, number> | null) => void })[]>([])
   // The document viewer and the entity table are parallel tabs of the main area.
   const [mainView, setMainView] = useState<MainView>('document')
   const [focus, setFocus] = useState<FocusRequest | null>(null)
@@ -172,11 +181,16 @@ export default function App() {
     }
   }, [])
 
-  /** Annotates one document with the current settings; a newer request for the same document cancels the older one. */
+  /**
+   * Annotates one document with its own organism and the current categories; a newer request for the same document
+   * cancels the older one.
+   */
   const runAnnotation = useCallback(
     async (docId: string, pages: string[]) => {
-      const settings = settingsRef.current
-      if (settings.categories.length === 0) return
+      const current = settingsRef.current
+      if (current.categories.length === 0) return
+      const doc = docsRef.current.find((d) => d.info.id === docId)
+      const settings = { taxid: doc ? organismOf(doc, current) : current.taxid, categories: current.categories }
       annotationControllers.current.get(docId)?.abort()
       const done = { taxid: settings.taxid, categories: settings.categories, error: undefined }
 
@@ -190,7 +204,11 @@ export default function App() {
       annotationControllers.current.set(docId, ctrl)
       updateDoc(docId, { status: 'annotating', error: undefined })
       try {
-        const annotation = await api.annotate({ taxid: settings.taxid, categories: settings.categories, pages }, ctrl.signal)
+        const annotation = await annotateInBatches(
+          api.annotate,
+          { taxid: settings.taxid, categories: settings.categories, pages },
+          ctrl.signal,
+        )
         if (ctrl.signal.aborted) return
         if (annotation.pages.length !== pages.length) {
           throw new Error('The annotation service returned an unexpected number of pages.')
@@ -250,9 +268,36 @@ export default function App() {
     if (doc.pageTexts) void runAnnotation(docId, doc.pageTexts)
   }
 
+  // --- organism of documents ---------------------------------------------------
+  /** Asks which organism documents are about (a dialog); resolves with the organism per item key, or null if cancelled. */
+  const askOrganism = (items: { key: string; name: string }[], mode: OrganismRequest['mode'], initial: number) =>
+    new Promise<Record<string, number> | null>((resolve) => {
+      setOrganismRequests((q) => [...q, { items, mode, initial, resolve }])
+    })
+
+  const answerOrganism = (choice: Record<string, number> | null) => {
+    setOrganismRequests((q) => {
+      q[0]?.resolve(choice)
+      return q.slice(1)
+    })
+  }
+
+  /** Another organism for one document: it is annotated again with it. */
+  const changeOrganism = async (docId: string) => {
+    const doc = docsRef.current.find((d) => d.info.id === docId)
+    if (!doc) return
+    const choice = await askOrganism([{ key: docId, name: doc.info.name }], 'change', organismOf(doc, settingsRef.current))
+    if (!choice) return
+    const organism = choice[docId]
+    docsRef.current = docsRef.current.map((d) => (d.info.id === docId ? { ...d, organism } : d))
+    updateDoc(docId, { organism })
+    const fresh = docsRef.current.find((d) => d.info.id === docId)
+    if (fresh?.pageTexts && !viewerFailed.current.has(docId)) void runAnnotation(docId, fresh.pageTexts)
+  }
+
   // --- adding documents -------------------------------------------------------
-  const addDocument = useCallback((info: DocumentInfo, makeActive: boolean) => {
-    const doc: LoadedDocument = { info, status: 'ready' }
+  const addDocument = useCallback((info: DocumentInfo, makeActive: boolean, organism: number) => {
+    const doc: LoadedDocument = { info, status: 'ready', organism }
     docsRef.current = [...docsRef.current, doc]
     setDocs((prev) => (prev.some((d) => d.info.id === info.id) ? prev : [...prev, doc]))
     setActiveDocId((cur) => (makeActive || cur === null ? info.id : cur))
@@ -282,7 +327,7 @@ export default function App() {
             }
             uploadsRef.current = uploadsRef.current.filter((u) => u.localId !== job.localId)
             setUploads((prev) => prev.filter((u) => u.localId !== job.localId))
-            addDocument(info, job.makeActive)
+            addDocument(info, job.makeActive, job.organism)
           },
           (e) => {
             if (!ctrl.signal.aborted) setUpload(job.localId, { status: 'error', error: errorMessage(e) })
@@ -296,20 +341,31 @@ export default function App() {
     }
   }
 
-  /** Validates the files against the server limits, then queues the accepted ones. Returns the refused files. */
+  /**
+   * Validates the files against the server limits, asks for their organism, then queues them. Returns the refused
+   * files at once (the organism is asked afterwards; cancelling adds nothing).
+   */
   const startUploads = (files: File[]): RejectedFile[] => {
     if (!config) return files.map((f) => ({ name: f.name, reason: 'The server is not reachable yet.' }))
     const { accepted, rejected } = validateFiles(files, config, occupied())
-    const pending: PendingUpload[] = accepted.map((file) => ({
-      localId: `upload-${++sequence.current}`,
-      name: file.name,
-      size: file.size,
-      status: 'queued',
-    }))
-    accepted.forEach((file, i) => uploadQueue.current.push({ localId: pending[i].localId, file, makeActive: i === 0 }))
-    uploadsRef.current = [...uploadsRef.current, ...pending]
-    setUploads((prev) => [...prev, ...pending])
-    pumpUploads()
+    if (accepted.length === 0) return rejected
+    const keyed = accepted.map((file) => ({ file, key: `file-${++sequence.current}` }))
+    void askOrganism(keyed.map(({ file, key }) => ({ key, name: file.name })), 'add', settingsRef.current.taxid).then((choice) => {
+      if (!choice) return
+      setTaxid(choice[keyed[0].key])
+      const pending: PendingUpload[] = keyed.map(({ file }) => ({
+        localId: `upload-${++sequence.current}`,
+        name: file.name,
+        size: file.size,
+        status: 'queued',
+      }))
+      keyed.forEach(({ file, key }, i) =>
+        uploadQueue.current.push({ localId: pending[i].localId, file, makeActive: i === 0, organism: choice[key] }),
+      )
+      uploadsRef.current = [...uploadsRef.current, ...pending]
+      setUploads((prev) => [...prev, ...pending])
+      pumpUploads()
+    })
     return rejected
   }
 
@@ -320,14 +376,19 @@ export default function App() {
     setUploads((prev) => prev.filter((u) => u.localId !== localId))
   }
 
-  const addText = async (text: string, name?: string) => {
+  const addText = async (text: string, name?: string): Promise<boolean> => {
     if (!config) throw new Error('The server is not reachable yet.')
     if (occupied() >= config.maxFiles) {
       throw new Error(`At most ${config.maxFiles} documents can be loaded at a time. Remove a document to make room.`)
     }
     const pastedCount = docsRef.current.filter((d) => d.info.name.startsWith('Pasted text')).length
-    const info = await api.createTextDocument(text, name ?? `Pasted text ${pastedCount + 1}`)
-    addDocument(info, true)
+    const docName = name ?? `Pasted text ${pastedCount + 1}`
+    const choice = await askOrganism([{ key: 'text', name: docName }], 'add', settingsRef.current.taxid)
+    if (!choice) return false
+    setTaxid(choice.text)
+    const info = await api.createTextDocument(text, docName)
+    addDocument(info, true, choice.text)
+    return true
   }
 
   /**
@@ -346,17 +407,25 @@ export default function App() {
       })
     }
     const accepted = checked.accepted.slice(0, room)
-    const pending: PendingUpload[] = accepted.map((file) => ({
-      localId: `upload-${++sequence.current}`,
-      name: file,
-      size: examples?.find((e) => e.file === file)?.sizeBytes ?? 0,
-      status: 'queued',
-      example: file,
-    }))
-    accepted.forEach((example, i) => uploadQueue.current.push({ localId: pending[i].localId, example, makeActive: i === 0 }))
-    uploadsRef.current = [...uploadsRef.current, ...pending]
-    setUploads((prev) => [...prev, ...pending])
-    pumpUploads()
+    if (accepted.length === 0) return rejected
+    const label = (file: string) => examples?.find((e) => e.file === file)?.label ?? file
+    void askOrganism(accepted.map((file) => ({ key: file, name: label(file) })), 'add', settingsRef.current.taxid).then((choice) => {
+      if (!choice) return
+      setTaxid(choice[accepted[0]])
+      const pending: PendingUpload[] = accepted.map((file) => ({
+        localId: `upload-${++sequence.current}`,
+        name: file,
+        size: examples?.find((e) => e.file === file)?.sizeBytes ?? 0,
+        status: 'queued',
+        example: file,
+      }))
+      accepted.forEach((example, i) =>
+        uploadQueue.current.push({ localId: pending[i].localId, example, makeActive: i === 0, organism: choice[example] }),
+      )
+      uploadsRef.current = [...uploadsRef.current, ...pending]
+      setUploads((prev) => [...prev, ...pending])
+      pumpUploads()
+    })
     return rejected
   }
 
@@ -546,6 +615,8 @@ export default function App() {
                 onRemove={removeDocument}
                 onRetry={retryDoc}
                 onCancelUpload={cancelUpload}
+                organismLabel={(d) => organismName(organisms, organismOf(d, settings))}
+                onChangeOrganism={(id) => void changeOrganism(id)}
               />
             </section>
 
@@ -573,6 +644,17 @@ export default function App() {
             ) : (
               <>
                 <DocumentTabs docs={docs} activeDocId={activeDocId} onActivate={setActiveDocId} />
+                {activeDoc && (
+                  <div className="doc-organism">
+                    <span>
+                      Organism: <strong>{organismName(organisms, organismOf(activeDoc, settings))}</strong>
+                      {activeDoc.status === 'annotated' && activeDoc.taxid !== organismOf(activeDoc, settings) && ' (not annotated with it yet)'}
+                    </span>
+                    <button type="button" className="btn btn-link" onClick={() => void changeOrganism(activeDoc.info.id)}>
+                      Change organism and annotate again
+                    </button>
+                  </div>
+                )}
                 {activeDoc && (
                   <SheetTabs
                     info={activeDoc.info}
@@ -672,11 +754,23 @@ export default function App() {
           </section>
         </div>
 
+        {route === 'flame' && (
+          <FlameLists docs={docs} selected={selected} proteinInfo={proteinInfo} organisms={organisms} config={config} />
+        )}
         {route === 'help' && <Help config={config} organisms={organisms} examples={examples} />}
         {route === 'about' && <About config={config} />}
       </main>
 
       {route !== 'annotate' && <Footer version={config?.version} />}
+      {organismRequests[0] && (
+        <OrganismDialog
+          key={organismRequests[0].items.map((i) => i.key).join('|')}
+          request={organismRequests[0]}
+          organisms={organisms}
+          onConfirm={(choice) => answerOrganism(choice)}
+          onCancel={() => answerOrganism(null)}
+        />
+      )}
     </div>
     </ThemeContext.Provider>
   )

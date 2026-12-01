@@ -20,7 +20,10 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import zipfile
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -45,6 +48,10 @@ log = logging.getLogger(__name__)
 PDF_NAME = "document.pdf"
 
 OCR_WARNING = "OCR was used: recognition errors are possible."
+OCR_TRUNCATED = (
+    "Text recognition stopped early (the scan has too many or too large pages); later pages have no text. "
+    "Split the document into smaller files."
+)
 
 LOW_DPI = 150
 
@@ -303,10 +310,54 @@ def _tiff_dpi(buf: bytes, base: int) -> float | None:
 # ---------------------------------------------------------------------------------------------------
 
 
+class _Job(threading.local):
+    """The conversion running in this thread: one overall deadline, and a flag set when the client has gone."""
+
+    deadline: float | None = None
+    total: int = 0
+    cancel: threading.Event | None = None
+
+
+_job = _Job()
+
+
+@contextmanager
+def conversion_job(total_timeout: int, cancel: threading.Event | None = None):
+    """All tools started inside share one deadline (total_timeout seconds) and stop when `cancel` is set."""
+    previous = (_job.deadline, _job.total, _job.cancel)
+    _job.deadline, _job.total, _job.cancel = time.monotonic() + total_timeout, total_timeout, cancel
+    try:
+        yield
+    finally:
+        _job.deadline, _job.total, _job.cancel = previous
+
+
+def check_job() -> None:
+    """Raise if the conversion in this thread was cancelled or ran out of time."""
+    if _job.cancel is not None and _job.cancel.is_set():
+        raise ConversionError(499, "The upload was cancelled.")
+    if _job.deadline is not None and time.monotonic() >= _job.deadline:
+        raise ConversionError(422, f"The conversion took longer than {_job.total} seconds and was stopped.")
+
+
+def _kill_group(proc: subprocess.Popen) -> None:
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        proc.kill()
+    proc.communicate()
+
+
 def _run(
     args: list[str], cwd: Path, timeout: int, what: str, env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess:
-    """Run a converter in its own process group; kill the whole group on timeout."""
+    """Run a converter in its own process group; kill the whole group on timeout or cancellation.
+
+    The step's own timeout is shortened to what is left of the conversion's overall deadline.
+    """
+    check_job()
+    if _job.deadline is not None:
+        timeout = max(1, min(timeout, int(_job.deadline - time.monotonic()) + 1))
     env = {**(env or os.environ), "HOME": str(cwd)}  # keep tools from writing into the server user's home
     proc = subprocess.Popen(
         args,
@@ -317,15 +368,18 @@ def _run(
         start_new_session=True,
         env=env,
     )
-    try:
-        out, err = proc.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired:
+    stop_at = time.monotonic() + timeout
+    while True:
         try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            proc.kill()
-        proc.communicate()
-        raise ConversionError(422, f"{what} took longer than {timeout} seconds and was stopped.") from None
+            out, err = proc.communicate(timeout=max(0.05, min(1.0, stop_at - time.monotonic())))
+            break
+        except subprocess.TimeoutExpired:
+            if _job.cancel is not None and _job.cancel.is_set():
+                _kill_group(proc)
+                raise ConversionError(499, "The upload was cancelled.") from None
+            if time.monotonic() >= stop_at:
+                _kill_group(proc)
+                raise ConversionError(422, f"{what} took longer than {timeout} seconds and was stopped.") from None
     return subprocess.CompletedProcess(args, proc.returncode, out, err)
 
 
@@ -348,6 +402,7 @@ OCR_MEMORY_MB_DEFAULT = 8192
 def run_worker(task: str, args: list[str], cwd: Path, timeout: int, what: str) -> dict:
     """Run a worker.py task in its own process; returns its result or raises ConversionError."""
     env = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, [str(BACKEND_DIR), os.environ.get("PYTHONPATH")]))}
+    env.setdefault("MALLOC_ARENA_MAX", "2")  # fewer glibc malloc arenas: lower peak memory per worker
     if task.startswith("ocr-"):
         env["ONTHEFLY_WORKER_MEMORY_MB"] = os.environ.get("ONTHEFLY_OCR_MEMORY_MB", "") or str(OCR_MEMORY_MB_DEFAULT)
     # -P: never import modules from the working directory (the document's directory).
@@ -513,6 +568,8 @@ def _ensure_text_layer(pdf: Path, doc_dir: Path, conv: Converters, timeout: int,
             warnings.append(OCR_WARNING)
         else:
             warnings.append("This document has no text layer and no text was recognised in it, so no entities can be found.")
+        if answer.get("truncated"):
+            warnings.append(OCR_TRUNCATED)
         return doc_dir / PDF_NAME
     warnings.append(
         "This document has no text layer (it is probably scanned) and OCR (RapidOCR) is not installed on this server, "
@@ -538,9 +595,25 @@ def _spreadsheet(src: Path, doc_dir: Path, timeout: int) -> tuple[list[str], lis
 
 
 def convert(
-    src: Path, ext: str, doc_dir: Path, conv: Converters, timeout: int, max_pdf_bytes: int | None = None
+    src: Path,
+    ext: str,
+    doc_dir: Path,
+    conv: Converters,
+    timeout: int,
+    max_pdf_bytes: int | None = None,
+    cancel: threading.Event | None = None,
 ) -> ConversionResult:
-    """Convert `src` (doc_dir/original.<ext>) to doc_dir/document.pdf."""
+    """Convert `src` (doc_dir/original.<ext>) to doc_dir/document.pdf.
+
+    `timeout` bounds the whole conversion (all steps together); setting `cancel` stops it early.
+    """
+    with conversion_job(timeout, cancel):
+        return _convert(src, ext, doc_dir, conv, timeout, max_pdf_bytes)
+
+
+def _convert(
+    src: Path, ext: str, doc_dir: Path, conv: Converters, timeout: int, max_pdf_bytes: int | None
+) -> ConversionResult:
     source_format = EXTENSION_FORMATS.get(ext)
     if source_format is None:
         raise ConversionError(415, f"Files of type {ext or '(no extension)'} are not supported.")
@@ -580,6 +653,8 @@ def convert(
             warnings.append("No text was recognised in this image, so no entities can be found.")
         else:
             warnings.append(OCR_WARNING)
+        if answer.get("truncated"):
+            warnings.append(OCR_TRUNCATED)
         _check_size(target, max_pdf_bytes)
         check_pdf(target, doc_dir, timeout)
 
@@ -594,6 +669,7 @@ def convert(
         else:
             warnings += render_text_pdf(text, target)
 
+    check_job()
     if not target.is_file():
         raise ConversionError(422, "The conversion produced no PDF.")
     _check_size(target, max_pdf_bytes)

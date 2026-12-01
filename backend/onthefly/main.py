@@ -10,6 +10,7 @@ import contextlib
 import json
 import logging
 import shutil
+import threading
 import time
 from pathlib import Path
 from typing import Annotated, Literal
@@ -27,6 +28,14 @@ from .convert import ConversionError, convert
 from .examples import example_path, list_examples, media_type
 from .flame import FlameError, build_payload, send_to_flame
 from .resolve import StringResolver
+from .security import (
+    ClientLimits,
+    CrossSiteGuardMiddleware,
+    RangeGuardMiddleware,
+    SecurityHeadersMiddleware,
+    content_security_policy,
+    inline_script_hashes,
+)
 from .storage import UPLOAD_PART_NAME, DocumentStore, UploadError, clean_display_name, file_extension, receive_upload
 from .tagger import TaggerClient, TaggerError
 
@@ -38,14 +47,28 @@ CategoryKey = Literal[
 ]  # fmt: skip
 
 MAX_PAGES = 5_000
-MAX_ANNOTATE_CHARS = 20_000_000
+# Characters per /api/annotate request; the web app sends longer documents in several requests, so that one
+# request cannot occupy the shared tagger connections for long.
+MAX_ANNOTATE_CHARS = 3_000_000
 # The web app asks for 500 names at a time.
 MAX_RESOLVE_IDS = 2_000
 CONCURRENT_CONVERSIONS = 3
+# Requests per client address and 10 minutes (generous for people; bounds scripted abuse). A conversion is an
+# upload, a pasted text or an example; the web app converts at most 3 files at a time, plus pasted text, and people
+# behind one NAT address share the limit (CLIENT_CONVERSIONS: in flight, queued or running, per address).
+RATE_WINDOW_S = 600.0
+RATE_LIMITS = {
+    "convert": (120, RATE_WINDOW_S),
+    "annotate": (600, RATE_WINDOW_S),
+    "resolve": (600, RATE_WINDOW_S),
+    "flame": (60, RATE_WINDOW_S),
+}
+CLIENT_CONVERSIONS = 6
 
 # JSON bodies larger than this are refused (413) before they are read into memory and parsed.
 BODY_LIMITS = {
-    "/api/annotate": (64 * 1024 * 1024, "The document is too long to annotate."),
+    # JSON escaping (\uXXXX) can make a page up to 6 times longer than its text.
+    "/api/annotate": (6 * MAX_ANNOTATE_CHARS + 1024 * 1024, "The document is too long to annotate in one request."),
     "/api/resolve": (512 * 1024, f"Too many identifiers in one request (at most {MAX_RESOLVE_IDS:,})."),
     "/api/flame": (8 * 1024 * 1024, "The gene lists are too large to send to Flame."),
 }
@@ -64,6 +87,8 @@ class AnnotateBody(BaseModel):
     taxid: int = Field(gt=0)
     categories: list[CategoryKey]
     pages: list[str] = Field(max_length=MAX_PAGES)
+    # Index of pages[0] in the document, when a long document is sent in several requests (for warnings).
+    pageOffset: int = Field(default=0, ge=0, le=100_000)  # noqa: N815 - JSON field name
 
 
 class TextDocumentBody(BaseModel):
@@ -150,6 +175,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     tagger = TaggerClient(settings.tagger_url)
     resolver = StringResolver(settings.string_url)
     conversion_slots = anyio.CapacityLimiter(CONCURRENT_CONVERSIONS)
+    limits = ClientLimits(CLIENT_CONVERSIONS, RATE_LIMITS)
+
+    def client_of(request: Request) -> str:
+        # Behind a reverse proxy, uvicorn --proxy-headers puts the forwarded address here.
+        return request.client.host if request.client else "unknown"
+
+    def limit_rate(request: Request, bucket: str) -> None:
+        if settings.rate_limits:
+            limits.check_rate(client_of(request), bucket)
 
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -171,13 +205,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         finally:
             task.cancel()
 
-    app = FastAPI(title="OnTheFly", version=VERSION, lifespan=lifespan, docs_url="/api/docs", redoc_url=None,
-                  openapi_url="/api/openapi.json")
+    # Interactive API docs load scripts from a CDN, so they are off unless ONTHEFLY_API_DOCS=1.
+    app = FastAPI(
+        title="OnTheFly",
+        version=VERSION,
+        lifespan=lifespan,
+        docs_url="/api/docs" if settings.api_docs else None,
+        redoc_url=None,
+        openapi_url="/api/openapi.json",
+    )
     app.state.settings = settings
     app.state.store = store
     app.state.tagger = tagger
     app.state.resolver = resolver
+    static_root = settings.static_dir.resolve() if settings.static_dir else None
+    index_html = static_root / "index.html" if static_root is not None else None
+    # Starlette runs the last-added middleware first: headers wrap everything, then the guards, then limits.
     app.add_middleware(BodyLimitMiddleware, limits=BODY_LIMITS)
+    app.add_middleware(CrossSiteGuardMiddleware)
+    app.add_middleware(RangeGuardMiddleware)
+    app.add_middleware(SecurityHeadersMiddleware, csp=content_security_policy(inline_script_hashes(index_html)))
     flame_hosts = {urlsplit(u).hostname or "" for u in (settings.flame_url, settings.flame_public_url) if u}
 
     @app.exception_handler(RequestValidationError)
@@ -222,15 +269,40 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             log.warning("storage quota reached: %d of %d bytes used", used, settings.max_storage_bytes)
             raise HTTPException(507, STORAGE_FULL)
 
-    async def convert_and_register(doc_id: str, doc_dir: Path, src: Path, ext: str, name: str, size: int) -> dict:
-        """Convert a stored original to PDF and write its metadata; removes the document on failure."""
+    async def convert_and_register(
+        request: Request, doc_id: str, doc_dir: Path, src: Path, ext: str, name: str, size: int
+    ) -> dict:
+        """Convert a stored original to PDF and write its metadata; removes the document on failure.
+
+        The conversion stops when the client disconnects (closed tab, cancelled upload) and has one overall
+        deadline (ONTHEFLY_CONVERT_TIMEOUT_S), whatever the number of steps.
+        """
+        cancel = threading.Event()
+
+        async def watch_disconnect() -> None:
+            while not cancel.is_set():
+                if await request.is_disconnected():
+                    cancel.set()
+                    return
+                await anyio.sleep(1)
+
         try:
             async with conversion_slots:
-                result = await anyio.to_thread.run_sync(
-                    convert, src, ext, doc_dir, settings.converters, settings.convert_timeout_s, settings.max_pdf_bytes
-                )
+                watcher = asyncio.create_task(watch_disconnect())
+                try:
+                    result = await anyio.to_thread.run_sync(
+                        lambda: convert(
+                            src, ext, doc_dir, settings.converters, settings.convert_timeout_s,
+                            settings.max_pdf_bytes, cancel,
+                        )
+                    )
+                finally:
+                    cancel.set()
+                    watcher.cancel()
         except ConversionError as exc:
             store.delete(doc_id)
+            if exc.status == 499:
+                log.info("conversion of a %s file stopped: the client disconnected", ext)
             raise HTTPException(exc.status, exc.message) from None
         except Exception:
             store.delete(doc_id)
@@ -255,8 +327,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         store.write_meta(doc_id, {**info, "created": time.time()})
         return info
 
+    @contextlib.asynccontextmanager
+    async def conversion_quota(request: Request):
+        """Rate limit plus at most CLIENT_CONVERSIONS conversions in flight per client (429 otherwise)."""
+        if not settings.rate_limits:
+            yield
+            return
+        client = client_of(request)
+        limits.check_rate(client, "convert")
+        limits.acquire(client)
+        try:
+            yield
+        finally:
+            limits.release(client)
+
     @app.post("/api/documents", status_code=201)
     async def upload_document(request: Request) -> dict:
+        async with conversion_quota(request):
+            return await _upload_document(request)
+
+    async def _upload_document(request: Request) -> dict:
         limit = settings.max_file_bytes
         declared = request.headers.get("content-length")
         if declared and declared.isdigit() and int(declared) > limit + 1024 * 1024:
@@ -282,10 +372,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(415, f"Files of type {ext or '(no extension)'} are not supported. Accepted: {accepted}.")
         src = doc_dir / f"original{ext}"
         part.replace(src)
-        return await convert_and_register(doc_id, doc_dir, src, ext, name, size)
+        return await convert_and_register(request, doc_id, doc_dir, src, ext, name, size)
 
     @app.post("/api/documents/text", status_code=201)
     async def create_text_document(request: Request) -> dict:
+        # A JSON body only: browsers cannot send application/json to another site without asking first (CORS).
+        if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+            raise HTTPException(415, "Send the text as JSON (Content-Type: application/json).")
+        async with conversion_quota(request):
+            return await _create_text_document(request)
+
+    async def _create_text_document(request: Request) -> dict:
         limit = settings.max_file_bytes
         # JSON escaping can make the body several times larger than the text itself.
         body_limit = 6 * limit + 64 * 1024
@@ -312,7 +409,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         doc_id, doc_dir = store.create()
         src = doc_dir / "original.txt"
         src.write_bytes(data)
-        return await convert_and_register(doc_id, doc_dir, src, ".txt", name, len(data))
+        return await convert_and_register(request, doc_id, doc_dir, src, ".txt", name, len(data))
 
     @app.get("/api/documents/{doc_id}/pdf")
     async def get_document_pdf(doc_id: str) -> FileResponse:
@@ -325,7 +422,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return FileResponse(
             pdf,
             media_type="application/pdf",
-            headers={"Content-Disposition": disposition, "Cache-Control": "private, max-age=3600"},
+            # Not stored by the browser or proxies (documents can be confidential); the viewer loads it once.
+            headers={"Content-Disposition": disposition, "Cache-Control": "private, no-store"},
         )
 
     @app.delete("/api/documents/{doc_id}", status_code=204)
@@ -357,9 +455,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
 
     @app.post("/api/examples/{file}/load", status_code=201)
-    async def load_example(file: str) -> dict:
+    async def load_example(file: str, request: Request) -> dict:
         """Open an example as a new document, exactly as if it had been uploaded."""
         path = find_example(file)
+        async with conversion_quota(request):
+            return await _load_example(request, file, path)
+
+    async def _load_example(request: Request, file: str, path: Path) -> dict:
         size = path.stat().st_size
         await ensure_space(size)
         ext = file_extension(file)
@@ -370,25 +472,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except BaseException:
             store.delete(doc_id)
             raise
-        return await convert_and_register(doc_id, doc_dir, src, ext, file, size)
+        return await convert_and_register(request, doc_id, doc_dir, src, ext, file, size)
 
     # ---- annotation, names, Flame ----------------------------------------------------------------
 
     @app.post("/api/annotate")
-    async def annotate(body: AnnotateBody) -> dict:
+    async def annotate(body: AnnotateBody, request: Request) -> dict:
+        limit_rate(request, "annotate")
         if sum(len(p) for p in body.pages) > MAX_ANNOTATE_CHARS:
-            raise HTTPException(413, "The document is too long to annotate.")
+            raise HTTPException(
+                413, f"Too much text in one request (at most {MAX_ANNOTATE_CHARS:,} characters); send fewer pages."
+            )
         try:
-            return await tagger.annotate(body.taxid, list(body.categories), body.pages)
+            return await tagger.annotate(body.taxid, list(body.categories), body.pages, body.pageOffset)
         except TaggerError as exc:
             raise HTTPException(502, str(exc)) from None
 
     @app.post("/api/resolve")
-    async def resolve(body: ResolveBody) -> dict:
+    async def resolve(body: ResolveBody, request: Request) -> dict:
+        limit_rate(request, "resolve")
         return {"proteins": await resolver.resolve(body.taxid, body.ids)}
 
     @app.post("/api/flame")
-    async def flame(body: FlameBody) -> dict:
+    async def flame(body: FlameBody, request: Request) -> dict:
+        limit_rate(request, "flame")
         try:
             payload = build_payload(body.organism, [item.model_dump() for item in body.lists], organisms_by_taxid())
             return await send_to_flame(settings.flame_url, payload, flame_hosts)
@@ -397,7 +504,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     # ---- web app (single-page application) -------------------------------------------------------
 
-    static_root = settings.static_dir.resolve() if settings.static_dir else None
     if static_root is not None and (static_root / "index.html").is_file():
 
         # HEAD too, for uptime monitors and proxies that probe the page (FileResponse omits the body).

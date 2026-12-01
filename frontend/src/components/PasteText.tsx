@@ -9,8 +9,8 @@ export const EXAMPLE_TEXT =
 interface PasteTextProps {
   config: AppConfig | null
   count: number
-  /** Creates a document from the text; rejects with a readable message on failure. */
-  onAdd: (text: string, name?: string) => Promise<void>
+  /** Creates a document from the text (false: cancelled, keep the text); rejects with a readable message on failure. */
+  onAdd: (text: string, name?: string) => Promise<boolean>
 }
 
 export default function PasteText({ config, count, onAdd }: PasteTextProps) {
@@ -29,9 +29,10 @@ export default function PasteText({ config, count, onAdd }: PasteTextProps) {
     setBusy(true)
     setError(null)
     try {
-      await onAdd(text, name.trim() || undefined)
-      setText('')
-      setName('')
+      if (await onAdd(text, name.trim() || undefined)) {
+        setText('')
+        setName('')
+      }
     } catch (err) {
       setError(errorMessage(err))
     } finally {

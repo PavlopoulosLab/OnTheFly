@@ -11,6 +11,7 @@ from PIL import Image, ImageDraw, ImageFont
 from pypdf import PdfReader, PdfWriter
 
 from onthefly.config import FONTS_DIR, Converters
+from onthefly import ocr
 from onthefly.convert import OCR_WARNING, ConversionError, convert
 
 pytest.importorskip("rapidocr")
@@ -210,3 +211,28 @@ def test_separate_labels_on_one_row_stay_apart(tmp_path: Path):
     words = PdfReader(str(result.pdf_path)).pages[0].extract_text().split()
     for label in ["APAF1", "CYCS", "CASP8", "PIDD"]:
         assert label in words
+
+
+def test_blank_pages_count_towards_the_ocr_page_cap(tmp_path, monkeypatch):
+    from pypdf import PdfWriter
+
+    writer = PdfWriter()
+    for _ in range(5):
+        writer.add_blank_page(width=200, height=200)
+    src = tmp_path / "blank.pdf"
+    with src.open("wb") as fh:
+        writer.write(fh)
+    monkeypatch.setattr(ocr, "MAX_OCR_PAGES", 2)
+    calls = []
+    monkeypatch.setattr(ocr, "recognise", lambda img: calls.append(1) or [])
+    result = ocr.ocr_pdf(src, tmp_path / "out.pdf")
+    assert len(calls) == 2
+    assert result == {"ocr_pages": 0, "pages": 5, "truncated": True}
+
+
+def test_ocr_needs_verified_models(tmp_path, monkeypatch):
+    monkeypatch.setenv("ONTHEFLY_OCR_MODEL_DIR", str(tmp_path))
+    assert not ocr.models_ready()
+    for name, _sha in ocr.MODELS.values():
+        (tmp_path / name).write_bytes(b"not the model")
+    assert not ocr.models_ready()

@@ -131,7 +131,11 @@ def test_text_document_errors(tmp_path, client):
     assert client.post("/api/documents/text", json={"text": "   "}).status_code == 422
     bad = client.post("/api/documents/text", json={"name": "x"})
     assert bad.status_code == 422 and isinstance(bad.json()["detail"], str)
-    assert client.post("/api/documents/text", content=b"{not json").status_code == 422
+    not_json = {"Content-Type": "application/json"}
+    assert client.post("/api/documents/text", content=b"{not json", headers=not_json).status_code == 422
+    # Only JSON: a form or text/plain body (which another web site could send without CORS) is refused.
+    assert client.post("/api/documents/text", content=b"text=BRCA1",
+                       headers={"Content-Type": "application/x-www-form-urlencoded"}).status_code == 415
     app = create_app(make_settings(tmp_path / "small", max_file_mb=1))
     with TestClient(app) as c:
         assert c.post("/api/documents/text", json={"text": "x" * (1024 * 1024 + 1)}).status_code == 413

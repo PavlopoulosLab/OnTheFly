@@ -10,12 +10,16 @@
 
 OnTheFly is a web application that finds biomedical entities in documents. Upload your files, paste text or
 open one of the bundled examples; read each document in its original layout with the recognised entities
-highlighted; collect the genes, proteins, chemicals and other terms in sortable tables; and send the genes of
-one or many documents to [Flame 3.0](https://flame-enrich.org) in one click for functional enrichment.
+highlighted; collect the genes, proteins, chemicals and other terms in sortable tables; and send the genes of a
+document, or of many documents together, to [Flame 3.0](https://flame-enrich.org) for functional enrichment.
 
 - **Upload, paste or try an example**: PDF, Office documents, spreadsheets, flat text, images, PostScript and XML
   files, or pasted text (see [Supported formats and limits](#supported-formats-and-limits)). Thirteen
   [example files](#example-files) open with one click.
+- **An organism per document**: when you add files, paste text or open an example, OnTheFly first asks for the
+  organism whose genes/proteins should be recognised: one for all the new documents, or one for each. Documents
+  of different organisms can be open side by side, and each document's organism can be changed later
+  (**Change organism and annotate again**, under its tab), which re-annotates that document only.
 - **One tab per document**: every uploaded file, pasted text and example is shown in its own tab. A spreadsheet
   with several worksheets gets **one sheet tab per worksheet** inside its document tab (plus a tab for the whole
   workbook). Spreadsheets (`.xlsx`, `.xls`, `.ods`) are read directly by the server, so they need no LibreOffice.
@@ -55,9 +59,10 @@ one or many documents to [Flame 3.0](https://flame-enrich.org) in one click for 
 - **Light and dark mode**: light by default, with a header switch for Light / Dark / System (remembered per browser); every panel, table,
   popup, chart and heatmap has colours chosen for each theme, the dark theme shows a light-lettered logo, and
   document pages stay white like paper.
-- **Send many documents to Flame 3.0 at once**: tick any number of documents and worksheets (or Select all) and
-  send their selected genes in **one** request. Flame opens **one workspace** with **one list per document/sheet**,
-  or with **one merged list**, as you choose.
+- **Flame 3.0, per document or for many documents**: the Entities tab of a document (or sheet) has a
+  **Send to Flame** button for the genes of that tab only. Combining lists from several documents is a separate,
+  global page, **Flame lists** (in the header): tick any number of documents and worksheets and send them in
+  **one** request, as **one list per document/sheet** or as **one merged list**, into **one** Flame workspace.
 
 ## Functional enrichment with Flame 3.0
 
@@ -75,20 +80,27 @@ highlighted, compare lists and tools, and export publication-ready figures.
 
 <br clear="left">
 
-### Sending one or many documents
+### One document: Send to Flame
+
+Open the document's (or worksheet's) **Entities** tab and click **Send to Flame**. It sends one list, named after
+the document (`file` or `file › sheet`), for the document's organism: the genes you selected in this tab, or, if
+none is selected, all genes/proteins recognised there unambiguously. The Flame workspace opens in a new tab.
+
+### Many documents: the Flame lists page
+
+Combining lists from several files is a separate page, **Flame lists** in the header (`/#/flame`):
 
 1. Select genes/proteins in the tables or in the hover cards (only genes/proteins are sent).
-2. In the **Send to Flame** panel, every annotated document is listed, and for a workbook each of its worksheets,
-   with the number of selected genes it contains. Tick one, several or all of them.
+2. On the Flame lists page every annotated document is listed, and for a workbook each of its worksheets, with
+   the number of selected genes it contains. Tick one, several or all of them.
 3. Choose **one list per document/sheet** (named `file` or `file › sheet`, containing the selected genes that occur
    there) or **one merged list** (all selected genes of the ticked documents, without duplicates).
 4. Click send. OnTheFly makes a single call to Flame, which creates one workspace holding all lists; Flame resolves
    the identifiers itself.
 
-Flame analyses one organism at a time: if your documents were annotated with different organisms, the panel
-groups them by organism and you send one organism's documents per request.
-Organisms that Flame does not support are marked in the organism list; their genes can be annotated but not sent.
-Flame accepts up to 10 lists and 20,000 genes per list in one request.
+Flame analyses one organism at a time: documents are grouped by their organism, and you send one organism's
+documents per request. Organisms that Flame does not support are marked in the organism list; their genes can be
+annotated but not sent. Flame accepts up to 10 lists and 20,000 genes per list in one request.
 
 ## What changed in 3.0
 
@@ -131,7 +143,7 @@ The Help page of the app has the full guide; in short:
   are shown as `YYYY-MM-DD`. Gene and protein **names** are recognised in any letter case (`abca13`, `ABCA13`), but
   database identifiers in cells (e.g. Ensembl `ENSG…`) are not: keep a column of gene symbols, or paste identifier
   lists straight into Flame. Beware of Excel turning gene symbols into dates (`SEPT2` → 2-Sep, `MARCH1` → 1-Mar):
-  format gene columns as Text. Pick the organism before annotating. Each sheet can be sent to Flame as its own
+  format gene columns as Text. Choose the organism when you add the workbook (it can be changed later). Each sheet can be sent to Flame as its own
   list. Limits: 50 sheets and 250,000 cells per workbook; 60,000 cells and 200 columns per sheet.
 - **CSV / TSV**: shown as a table (wide tables in blocks of columns); save as UTF-8 where possible.
 - **PDF**: shown as is. Pages without text (scans) are read with the built-in OCR; the page keeps its look.
@@ -216,8 +228,14 @@ docker run -d --name onthefly -p 8080:8080 -v onthefly-data:/data \
 - The container needs **no extra privileges**: it runs as an unprivileged user on port 8080, and
   `docker-compose.yml` drops every Linux capability, sets `no-new-privileges`, runs an init process and limits the
   number of processes. A read-only root file system can be enabled there too (commented out).
-- Put it behind an HTTPS reverse proxy (nginx, Caddy, …) and publish the port on `127.0.0.1` only. Let the proxy
-  accept uploads of the file limit (nginx: `client_max_body_size 60m;` for the default 50 MB).
+- Put it behind an HTTPS reverse proxy (nginx, Caddy, …). `docker-compose.yml` publishes the port on `127.0.0.1`
+  only (set `ONTHEFLY_BIND=0.0.0.0` to change that). Let the proxy accept uploads of the file limit (nginx:
+  `client_max_body_size 60m;` for the default 50 MB).
+- Set `FORWARDED_ALLOW_IPS` to the proxy's address (or its Docker network, e.g. `172.18.0.0/16`), so that the
+  per-client limits see the visitors' addresses from `X-Forwarded-For`. Never use `*` while the port can be reached
+  without the proxy: clients could then choose the address that is counted.
+- `docker-compose.yml` caps the container at 6 GB of memory and 4 CPUs (`ONTHEFLY_MEM_LIMIT`, `ONTHEFLY_CPUS`);
+  raise them on a larger machine. Optionally pin the base images in the `Dockerfile` by digest.
 - **Converters should not have outbound network access.** LibreOffice, Ghostscript and the OCR never
   need the network, but they run in the same container as the server, which must reach the JensenLab tagger, STRING
   and Flame. Restrict the container's outbound traffic (host firewall or egress proxy) to those three hosts
@@ -247,16 +265,17 @@ serves `frontend/dist` when it exists (`ONTHEFLY_STATIC_DIR`). The example files
 ### OCR models
 
 OCR uses [RapidOCR](https://github.com/RapidAI/RapidOCR) (Apache-2.0) with PaddleOCR's **PP-OCRv6 small** models on
-ONNX Runtime (CPU). It is a Python dependency, installed by `uv sync`; nothing else is needed. The models (about
-30 MB) are downloaded from the RapidOCR model repository the first time OCR runs, or ahead of time with:
+ONNX Runtime (CPU). It is a Python dependency, installed by `uv sync`. The two model files (about 30 MB) are
+downloaded once, from the RapidOCR model repository, with:
 
 ```bash
 cd backend
 uv run python -m onthefly.ocr --download
 ```
 
-The Docker image downloads them at build time, so a running container never fetches anything. Document contents
-never leave the server for OCR. Why RapidOCR replaced OCRmyPDF/Tesseract: [OCR benchmark](docs/OCR_BENCHMARK.md).
+Their SHA-256 checksums are pinned in `backend/onthefly/ocr.py` and checked; the server never downloads models
+while it runs, and reports OCR as unavailable until the verified models are in place. The Docker image downloads
+them at build time. Document contents never leave the server for OCR. Why RapidOCR replaced OCRmyPDF/Tesseract: [OCR benchmark](docs/OCR_BENCHMARK.md).
 
 ### Optional system tools
 
@@ -324,7 +343,7 @@ Environment variables of the server:
 | `ONTHEFLY_STORAGE_DIR` | system temp dir + `/onthefly` (`/data` in Docker) | uploaded files and their PDFs |
 | `ONTHEFLY_RETENTION_HOURS` | `24` | documents are deleted after this many hours |
 | `ONTHEFLY_MAX_STORAGE_MB` | `10240` | storage quota: new documents are refused (HTTP 507) while the storage directory is full |
-| `ONTHEFLY_CONVERT_TIMEOUT_S` | `180` | time limit of one conversion |
+| `ONTHEFLY_CONVERT_TIMEOUT_S` | `180` | time limit of one conversion (all its steps together, OCR included) |
 | `ONTHEFLY_MAX_PDF_MB` | `100` | largest converted PDF that is kept (conversion output can be larger than the input) |
 | `ONTHEFLY_STATIC_DIR` | `../frontend/dist` (`/app/frontend/dist` in Docker) | built web app, served if present |
 | `ONTHEFLY_EXAMPLES_DIR` | `../examples` (`/app/examples` in Docker) | bundled example files |
@@ -335,9 +354,15 @@ Environment variables of the server:
 | `SOFFICE_BIN`, `GS_BIN` | `soffice`, `gs` | converter programs |
 | `ONTHEFLY_WORKER_MEMORY_MB` | `2048` | address-space limit (Linux) of the worker process that parses PDFs and spreadsheets |
 | `ONTHEFLY_OCR_MEMORY_MB` | `8192` | address-space limit (Linux) of the OCR worker (ONNX Runtime reserves much more virtual memory than it uses; image size is capped separately at 60 megapixels) |
+| `ONTHEFLY_OCR_THREADS` | `2` | CPU threads of one OCR process (at most 3 conversions run at once) |
+| `ONTHEFLY_OCR_MODEL_DIR` | RapidOCR's package folder | where the OCR model files are (checked against pinned SHA-256) |
+| `ONTHEFLY_RATE_LIMITS` | `1` | per-client limits on conversions and requests; `0` turns them off (e.g. for a private server used by scripts) |
+| `ONTHEFLY_API_DOCS` | `0` | `1` serves interactive API documentation at `/api/docs` (it loads Swagger UI from a CDN) |
+| `FORWARDED_ALLOW_IPS` | `127.0.0.1` | addresses of the reverse proxy whose `X-Forwarded-For` is trusted (read by uvicorn) |
 
 Relative paths are resolved against the `backend/` folder. `docker-compose.yml` also reads `ONTHEFLY_HTTP_PORT`
-(host port, default `8080`).
+(host port, default `8080`), `ONTHEFLY_BIND` (host address, default `127.0.0.1`), `ONTHEFLY_MEM_LIMIT` (default
+`6g`) and `ONTHEFLY_CPUS` (default `4`).
 
 ## Security and resource limits
 
@@ -353,21 +378,35 @@ Uploaded files are treated as untrusted. The server limits what one file or one 
 - **XML**: files up to 1,500,000 characters are pretty-printed; larger ones are shown as they are.
 - **Isolated parsing**: PDFs and spreadsheets are parsed in a separate worker process with a time limit and a
   memory limit (`ONTHEFLY_WORKER_MEMORY_MB`, default 2048).
-- **JSON request bodies** are checked before they are parsed (HTTP 413 above the limit): `/api/annotate` 64 MB,
-  `/api/resolve` 512 KB, `/api/flame` 8 MB; pasted text is limited like a file (`ONTHEFLY_MAX_FILE_MB`).
+- **JSON request bodies** are checked before they are parsed (HTTP 413 above the limit): `/api/annotate` at most
+  3,000,000 characters of text per request (the web app sends long documents in several requests), `/api/resolve`
+  512 KB, `/api/flame` 8 MB; pasted text is limited like a file (`ONTHEFLY_MAX_FILE_MB`).
 - **Storage quota**: `ONTHEFLY_MAX_STORAGE_MB` (default 10240) caps the disk used by documents; when it is full, new
   documents are refused with HTTP 507 until expired documents are removed by the periodic cleanup.
 - **Tagger**: at most 3 requests to the JensenLab tagger are in flight for the whole server (all users together),
   with retries and back-off, and each annotation request has a 150-second deadline, after which it returns what it
   has with a warning.
-- **Conversions**: at most 3 at a time, each with a timeout (`ONTHEFLY_CONVERT_TIMEOUT_S`); converters run with
-  argument lists (never through a shell) in the document's own directory, and uploaded file names are never used
-  as paths.
+- **Conversions**: at most 3 at a time on the server, with one overall time limit per conversion
+  (`ONTHEFLY_CONVERT_TIMEOUT_S`); a conversion stops as soon as its client disconnects (closed tab, cancelled
+  upload). Converters run with argument lists (never through a shell) in the document's own directory, and
+  uploaded file names are never used as paths.
+- **OCR**: 2 threads per OCR process, at most 200 pages and 300 megapixels per document (later pages are kept
+  without recognised text, with a warning), and models checked against pinned SHA-256 checksums.
+- **Per-client limits** (HTTP 429 with `Retry-After`): at most 6 conversions in flight (queued or running) per address, and per
+  10 minutes 120 conversions (uploads, pasted texts, examples), 600 annotation and 600 name requests and 60 Flame
+  requests. `ONTHEFLY_RATE_LIMITS=0` turns them off.
+- **Browser protections**: requests from other web sites (`Sec-Fetch-Site: cross-site`, or a foreign `Origin`)
+  cannot create, delete or annotate documents (HTTP 403), and pasted text must be sent as JSON. Every response has
+  `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and a Content-Security-Policy (scripts only
+  from the server; no framing); document PDFs are served sandboxed and are not cached. Multi-range requests are
+  answered with the whole file.
 
 ## REST API
 
 The web app uses a small JSON API, which can also be called directly. Errors are returned as
-`{"detail": "<message>"}` with a 4xx/5xx status. The request and response shapes are defined in
+`{"detail": "<message>"}` with a 4xx/5xx status (429 with `Retry-After` when a [per-client
+limit](#security-and-resource-limits) is reached). Scripts (curl, Python) are not affected by the cross-site
+checks, which apply to browsers only. The request and response shapes are defined in
 [`frontend/src/types.ts`](frontend/src/types.ts).
 
 | Method & path | Purpose |
@@ -375,13 +414,13 @@ The web app uses a small JSON API, which can also be called directly. Errors are
 | `GET /api/config` | limits, accepted extensions, installed converters, version |
 | `GET /api/organisms` | organisms that can be tagged (and whether Flame supports them) |
 | `POST /api/documents` | upload a file (multipart field `file`); returns the document's id, PDF link and, for spreadsheets, its sheets (`sections`) |
-| `POST /api/documents/text` | create a document from text: `{"name": "...", "text": "..."}` |
+| `POST /api/documents/text` | create a document from text: `{"name": "...", "text": "..."}` (`Content-Type: application/json`) |
 | `GET /api/documents/{id}/pdf` | the converted PDF |
 | `DELETE /api/documents/{id}` | delete a document |
 | `GET /api/examples` | the bundled example files, with label, group, size and whether this server can open them |
 | `GET /api/examples/{file}` | download one example file |
 | `POST /api/examples/{file}/load` | open an example as a new document (same result as uploading it) |
-| `POST /api/annotate` | tag page texts; returns match offsets and the candidate entities of each match |
+| `POST /api/annotate` | tag page texts (at most 3,000,000 characters per request; `pageOffset` numbers the pages of later parts in warnings); returns match offsets and the candidate entities of each match |
 | `POST /api/resolve` | gene/protein names and descriptions from STRING |
 | `POST /api/flame` | send one or more gene lists to Flame 3.0 in one call; returns the workspace link |
 | `GET /api/health` | `{"status": "ok"}` |

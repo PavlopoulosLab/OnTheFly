@@ -19,9 +19,7 @@ import {
   selectedGenesOf,
 } from './lists'
 import './flame.css'
-
-/** Served from public/; BASE_URL keeps it working when the app is deployed under a sub-path. */
-const FLAME_LOGO = `${import.meta.env.BASE_URL}flame-logo-small.png`
+import { FLAME_LOGO, writeWaitingPage } from './shared'
 
 export interface SendToFlameProps {
   docs: LoadedDocument[]
@@ -43,18 +41,6 @@ function organismLabel(taxid: number, organisms: Organism[]): string {
   const o = organisms.find((x) => x.taxid === taxid)
   if (!o) return `taxid ${taxid}`
   return o.common && o.common !== o.species ? `${o.species} (${o.common})` : o.species
-}
-
-/** Text shown in the new tab while the Flame workspace is being created. */
-function writeWaitingPage(win: Window, lists: number) {
-  try {
-    win.document.title = 'Sending to Flame…'
-    win.document.body.style.font = '16px system-ui, sans-serif'
-    win.document.body.style.padding = '2rem'
-    win.document.body.textContent = `Sending ${lists === 1 ? 'your gene list' : `${lists} gene lists`} to Flame 3.0…`
-  } catch {
-    /* the tab is not scriptable; it will still be redirected */
-  }
 }
 
 interface Blocker {

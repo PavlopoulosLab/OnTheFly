@@ -141,7 +141,18 @@ async function remountAt(url: string) {
   await mount()
 }
 
-const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+/** Adding documents asks for their organism first; unless a test turns this off, accept the preselected one. */
+let autoConfirmOrganism = true
+const confirmOrganismDialog = () => {
+  const ok = document.querySelector<HTMLButtonElement>('.organism-dialog .btn-primary')
+  if (ok) ok.click()
+}
+const flush = () =>
+  act(async () => {
+    await new Promise((r) => setTimeout(r, 0))
+    if (autoConfirmOrganism) confirmOrganismDialog()
+    await new Promise((r) => setTimeout(r, 0))
+  })
 const $ = <T extends Element = HTMLElement>(sel: string) => container.querySelector<T>(sel)
 const $$ = (sel: string) => Array.from(container.querySelectorAll<HTMLElement>(sel))
 const button = (text: string | RegExp) =>
@@ -160,6 +171,7 @@ beforeEach(async () => {
   Element.prototype.scrollIntoView = vi.fn()
   window.scrollTo = vi.fn() as typeof window.scrollTo
   window.history.replaceState(null, '', '/')
+  autoConfirmOrganism = true
   vi.clearAllMocks()
   viewerMounts.clear()
   viewerLoadErrors.clear()
@@ -192,6 +204,17 @@ afterEach(() => {
   container.remove()
 })
 
+/** Types into the organism dialog's picker and chooses the matching option. */
+async function pickOrganismInDialog(query: string, species: string) {
+  const input = document.querySelector<HTMLInputElement>('.organism-dialog input[role="combobox"]')!
+  await act(async () => input.focus())
+  await act(async () => typeInto(input, query))
+  const option = Array.from(document.querySelectorAll<HTMLElement>('.organism-dialog [role="option"]')).find((o) =>
+    o.textContent?.includes(species),
+  )!
+  await act(async () => option.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })))
+}
+
 async function addPastedText() {
   await act(async () => button('Load example')!.click())
   await act(async () => button('Add text')!.click())
@@ -204,7 +227,7 @@ describe('App', () => {
     const logo = $<HTMLImageElement>('.brand-logo')!
     expect(logo.getAttribute('src')).toMatch(/logo\.svg$/)
     expect(logo.alt).toBe('OnTheFly')
-    expect($$('.site-nav a').map((a) => a.textContent)).toEqual(['Annotate', 'Help', 'About'])
+    expect($$('.site-nav a').map((a) => a.textContent)).toEqual(['Annotate', 'Flame lists', 'Help', 'About'])
     expect($<HTMLAnchorElement>('.flame-link')!.href).toBe('https://flame-enrich.org/')
     expect(container.textContent).toContain('Find genes, chemicals, diseases and more')
   })
@@ -223,20 +246,46 @@ describe('App', () => {
     expect($$('.legend-item').length).toBeGreaterThan(0)
   })
 
-  it('offers re-annotation after the organism changes', async () => {
+  it('asks for the organism when a document is added and annotates it for that organism', async () => {
+    autoConfirmOrganism = false
+    await act(async () => button('Load example')!.click())
+    await act(async () => button('Add text')!.click())
+    const dialog = $('.organism-dialog')!
+    expect(dialog.textContent).toContain('Which organism are these documents about?')
+    expect(api.createTextDocument).not.toHaveBeenCalled()
+    await pickOrganismInDialog('mouse', 'Mus musculus')
+    await act(async () => confirmOrganismDialog())
+    await flush()
+    await flush()
+    expect($('.organism-dialog')).toBeNull()
+    expect((api.annotate.mock.calls[0][0] as AnnotateRequest).taxid).toBe(10090)
+    expect($('.doc-organism')!.textContent).toContain('Mus musculus (Mouse)')
+    expect($('.doc-organism-line')!.textContent).toContain('Mus musculus (Mouse)')
+  })
+
+  it('changes the organism of one document and annotates only that document again', async () => {
     await addPastedText()
-    const input = $<HTMLInputElement>('input[role="combobox"]')!
-    await act(async () => input.focus())
-    await act(async () => typeInto(input, 'mouse'))
-    const option = $$('[role="option"]').find((o) => o.textContent?.includes('Mus musculus'))!
-    await act(async () => option.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })))
-    const reannotate = button(/Re-annotate 1 document/)!
-    expect(reannotate).toBeTruthy()
-    await act(async () => reannotate.click())
+    expect((api.annotate.mock.calls[0][0] as AnnotateRequest).taxid).toBe(9606)
+    autoConfirmOrganism = false
+    await act(async () => button(/Change organism and annotate again/)!.click())
+    expect($('.organism-dialog')!.textContent).toContain('Change the organism')
+    await pickOrganismInDialog('mouse', 'Mus musculus')
+    await act(async () => confirmOrganismDialog())
     await flush()
     expect(api.annotate).toHaveBeenCalledTimes(2)
     expect((api.annotate.mock.calls[1][0] as AnnotateRequest).taxid).toBe(10090)
     expect(button(/Re-annotate/)).toBeUndefined()
+  })
+
+  it('adds nothing and keeps the pasted text when the organism dialog is cancelled', async () => {
+    autoConfirmOrganism = false
+    await act(async () => button('Load example')!.click())
+    await act(async () => button('Add text')!.click())
+    await act(async () => button('Cancel')!.click())
+    await flush()
+    expect($('.organism-dialog')).toBeNull()
+    expect(api.createTextDocument).not.toHaveBeenCalled()
+    expect($<HTMLTextAreaElement>('textarea')!.value.length).toBeGreaterThan(0)
   })
 
   it('flags organisms that Flame does not support', async () => {
@@ -291,6 +340,12 @@ describe('App', () => {
     expect($('[data-testid="viewer"]')!.dataset.focus).toBe('')
     await act(async () => $<HTMLButtonElement>('[data-testid="entity-table"]')!.click())
     expect($('[data-testid="viewer"]')!.dataset.focus).not.toBe('')
+  })
+
+  it('has a separate Flame lists page for combining several documents, and a per-document Flame button', async () => {
+    await addPastedText()
+    await remountAt('/#/flame')
+    expect(container.textContent).toContain('Combine gene lists for Flame 3.0')
   })
 
   it('routes to the Help page, which credits Flame 3.0 with the functional enrichment', async () => {

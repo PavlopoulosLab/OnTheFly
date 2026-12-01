@@ -23,6 +23,10 @@ interface DocumentListProps {
   /** Try again after an error: annotate again, or load the PDF again when it could not be displayed. */
   onRetry: (docId: string) => void
   onCancelUpload: (localId: string) => void
+  /** Name of the organism a document is annotated with. */
+  organismLabel: (doc: LoadedDocument) => string
+  /** Choose another organism for one document and annotate it again. */
+  onChangeOrganism: (docId: string) => void
 }
 
 export function statusText(doc: LoadedDocument): string {
@@ -60,6 +64,8 @@ export default function DocumentList({
   onRemove,
   onRetry,
   onCancelUpload,
+  organismLabel,
+  onChangeOrganism,
 }: DocumentListProps) {
   if (docs.length === 0 && uploads.length === 0) {
     return <p className="empty-note">No documents yet. Upload a file or paste some text.</p>
@@ -99,6 +105,19 @@ export default function DocumentList({
               {sheets > 0 && <span>{sheets === 1 ? '1 sheet' : `${sheets} sheets`}</span>}
               {pages !== undefined && <span>{pages === 1 ? '1 page' : `${pages} pages`}</span>}
               <StatusBadge doc={doc} />
+            </div>
+            <div className="doc-organism-line">
+              <span className="doc-organism-name" title="Genes/proteins are recognised for this organism">
+                {organismLabel(doc)}
+              </span>
+              <button
+                type="button"
+                className="btn btn-link"
+                onClick={() => onChangeOrganism(doc.info.id)}
+                aria-label={`Change the organism of ${doc.info.name} and annotate it again`}
+              >
+                Change
+              </button>
             </div>
             {doc.status === 'error' &&
               (doc.pageTexts ? (

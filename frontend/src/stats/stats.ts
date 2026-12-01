@@ -2,7 +2,7 @@
 // (tables/rows.ts), so the charts and the table always agree: one row = one distinct entity (duplicates
 // merged), ambiguous matches = one row per candidate set.
 import { CATEGORIES } from '../categories'
-import type { EntityRow } from '../tables/rows'
+import { csvCell, type EntityRow } from '../tables/rows'
 import { CATEGORY_GROUPS, rowInTab, type CategoryGroup, type TabId } from '../tables/tabs'
 import type { RefKey } from '../types'
 
@@ -124,9 +124,5 @@ export function rampIndex(value: number, max: number, steps: number): number {
 
 /** CSV of a chart's data. */
 export function statsCsv(header: string[], lines: (string | number)[][]): string {
-  const cell = (v: string | number) => {
-    const s = String(v)
-    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
-  }
-  return [header, ...lines].map((l) => l.map(cell).join(',')).join('\r\n') + '\r\n'
+  return [header, ...lines].map((l) => l.map(csvCell).join(',')).join('\r\n') + '\r\n'
 }

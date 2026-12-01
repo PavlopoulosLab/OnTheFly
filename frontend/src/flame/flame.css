@@ -260,3 +260,54 @@
   margin: 0.25rem 0 0;
   padding-left: 1.25rem;
 }
+
+/* One-click "Send to Flame" for the document shown (Entities tab) */
+.qf {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--flame-border, #f0b38f);
+  border-radius: 8px;
+  background: var(--flame-soft, #fff4ec);
+  font-size: 0.875rem;
+}
+.qf img {
+  flex: none;
+}
+.qf-text {
+  flex: 1;
+  min-width: 0;
+}
+.qf-note {
+  margin-top: 4px;
+  font-size: 0.8125rem;
+  color: var(--muted, #5f6b7a);
+}
+.qf-error {
+  color: var(--error-text, #8a1c13);
+}
+.qf-send {
+  flex: none;
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--fl-flame, #c2410c);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.qf-send:hover:not(:disabled) {
+  background: #9a3412;
+}
+.qf-send:disabled {
+  background: var(--neutral-btn-bg, #c9ced6);
+  color: var(--neutral-btn-text, #4a5361);
+  cursor: default;
+}
+.qf-hint {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--muted, #5f6b7a);
+}

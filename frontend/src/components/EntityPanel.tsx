@@ -1,5 +1,6 @@
-import SendToFlame from '../flame/SendToFlame'
+import QuickFlame from '../flame/QuickFlame'
 import EntityTable from '../tables/EntityTable'
+import { hrefOf } from './route'
 import ScopeSwitch from './ScopeSwitch'
 import type { Mention } from '../tables/grouping'
 import type { AppConfig, DocumentSection, LoadedDocument, Organism, ProteinInfo, SelectionProps } from '../types'
@@ -91,7 +92,14 @@ export default function EntityPanel({
               onSelect={onSelect}
             />
           )}
-          <SendToFlame docs={docs} selected={selected} proteinInfo={proteinInfo} organisms={organisms} config={config} />
+          {effectiveScope !== 'all' && activeDoc?.annotation ? (
+            <QuickFlame doc={activeDoc} section={scopeSection} selected={selected} organisms={organisms} config={config} />
+          ) : (
+            <p className="qf-hint">
+              To send the genes of several documents or sheets to Flame 3.0, use{' '}
+              <a href={hrefOf('flame')}>Flame lists</a>.
+            </p>
+          )}
         </>
       )}
     </div>

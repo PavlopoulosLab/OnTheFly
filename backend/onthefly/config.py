@@ -72,6 +72,13 @@ CATEGORY_CODES: dict[str, int | None] = {
 _MAC_SOFFICE = "/Applications/LibreOffice.app/Contents/MacOS/soffice"
 
 
+def _env_bool(name: str, default: bool) -> bool:
+    value = os.environ.get(name, "").strip().lower()
+    if not value:
+        return default
+    return value in ("1", "true", "yes", "on")
+
+
 def _env_int(name: str, default: int, minimum: int = 1) -> int:
     raw = os.environ.get(name, "").strip()
     if not raw:
@@ -94,10 +101,10 @@ def _find_binary(name: str, fallbacks: tuple[str, ...] = ()) -> str | None:
 
 
 def _rapidocr_installed() -> bool:
-    """OCR is the Python package rapidocr (a dependency, but optional for slim installs)."""
-    import importlib.util
+    """OCR is the Python package rapidocr plus its two model files (checked against pinned SHA-256)."""
+    from .ocr import models_ready
 
-    return importlib.util.find_spec("rapidocr") is not None
+    return models_ready()
 
 
 @dataclass(frozen=True)
@@ -148,6 +155,10 @@ class Settings:
     # Public address of Flame when it differs from flame_url (e.g. flame_url is an internal address);
     # workspace links Flame returns must point to one of these two hosts.
     flame_public_url: str | None = None
+    # Interactive API documentation at /api/docs (loads Swagger UI from a CDN).
+    api_docs: bool = False
+    # Per-client request limits (main.RATE_LIMITS, main.CLIENT_CONVERSIONS).
+    rate_limits: bool = True
     converters: Converters = field(default_factory=Converters.detect)
 
     @property
@@ -188,6 +199,8 @@ class Settings:
             string_url=os.environ.get("STRING_URL", "https://string-db.org").rstrip("/"),
             flame_url=os.environ.get("FLAME_URL", "https://flame-enrich.org").rstrip("/"),
             flame_public_url=public or None,
+            api_docs=_env_bool("ONTHEFLY_API_DOCS", False),
+            rate_limits=_env_bool("ONTHEFLY_RATE_LIMITS", True),
             converters=Converters.detect(),
         )
 
