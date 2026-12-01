@@ -1,0 +1,333 @@
+/* Entity table. Colours fall back to sensible defaults when the app defines no theme tokens. */
+.et {
+  --et-border: var(--border, #d9dde3);
+  --et-muted: var(--muted, #5f6b7a);
+  --et-accent: var(--accent, #1f6feb);
+  --et-bg: var(--surface, #ffffff);
+  --et-head-bg: var(--surface-2, #f5f7fa);
+  --et-selected-bg: var(--selected-bg, #eaf2ff);
+  --et-amb: #8a4b00;
+  --et-amb-bg: #fff3df;
+  font-size: 0.875rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.et-muted {
+  color: var(--et-muted, #5f6b7a);
+}
+
+.et-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* --- category chips ------------------------------------------------------ */
+.et-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  align-items: center;
+}
+
+.et-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.25rem 0.625rem;
+  border: 1px solid var(--et-border);
+  border-radius: 999px;
+  background: var(--et-bg);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.et-chip[aria-pressed='false'] {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+
+.et-chip[aria-pressed='true'] {
+  border-color: var(--et-accent);
+}
+
+.et-chip-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--et-muted);
+}
+
+.et-swatch {
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 3px;
+  border: 1px solid rgba(0, 0, 0, 0.25);
+  flex: none;
+}
+
+.et-link-button {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--et-accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* --- toolbar ----------------------------------------------------------- */
+.et-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.et-search {
+  flex: 1 1 14rem;
+  min-width: 10rem;
+  padding: 0.375rem 0.5rem;
+  border: 1px solid var(--et-border);
+  border-radius: 6px;
+  font: inherit;
+}
+
+.et-check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.et-csv {
+  margin-left: auto;
+}
+
+.et-status {
+  margin: 0;
+}
+
+/* --- table ------------------------------------------------------------- */
+.et-scroll {
+  overflow: auto;
+  max-height: 70vh;
+  border: 1px solid var(--et-border);
+  border-radius: 6px;
+}
+
+.et-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--et-bg);
+}
+
+.et-table th,
+.et-table td {
+  padding: 0.375rem 0.5rem;
+  border-bottom: 1px solid var(--et-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.et-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--et-head-bg);
+  white-space: nowrap;
+}
+
+.et-table .et-num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.et-col-check {
+  width: 2rem;
+  text-align: center !important;
+}
+
+.et-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  cursor: pointer;
+}
+
+.et-sort:focus-visible,
+.et-chip:focus-visible,
+.et-mentions:focus-visible,
+.et-expand:focus-visible,
+.et-badge:focus-visible {
+  outline: 2px solid var(--et-accent);
+  outline-offset: 2px;
+}
+
+.et-sort-icon {
+  font-size: 0.7em;
+  color: var(--et-muted);
+}
+
+th[aria-sort='ascending'] .et-sort-icon,
+th[aria-sort='descending'] .et-sort-icon {
+  color: var(--et-accent);
+}
+
+.et-table tr.et-selected > td {
+  background: var(--et-selected-bg);
+}
+
+.et-name {
+  font-weight: 600;
+}
+
+.et-category {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-right: 0.5rem;
+  white-space: nowrap;
+}
+
+.et-id {
+  font-size: 0.8125rem;
+  margin-right: 0.375rem;
+}
+
+.et-links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.et-links a {
+  font-size: 0.75rem;
+  color: var(--et-accent);
+}
+
+.et-surface {
+  white-space: nowrap;
+}
+
+.et-times {
+  color: var(--et-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.et-mentions {
+  min-width: 2.5rem;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--et-border);
+  border-radius: 4px;
+  background: var(--et-bg);
+  color: var(--et-accent);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.et-mentions:hover {
+  border-color: var(--et-accent);
+}
+
+.et-docs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* --- ambiguous rows ---------------------------------------------------- */
+.et-ambiguous > td {
+  background: var(--et-amb-bg);
+}
+
+.et-expand {
+  border: none;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+  width: 1.5rem;
+}
+
+.et-badge {
+  display: inline-block;
+  margin-left: 0.25rem;
+  padding: 0.0625rem 0.5rem;
+  border: 1px solid var(--et-amb);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--et-amb);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.et-note {
+  display: block;
+  font-weight: normal;
+  font-size: 0.75rem;
+  color: var(--et-muted);
+}
+
+.et-note-also {
+  color: var(--et-amb);
+}
+
+.et-candidate > td {
+  background: #fffaf2;
+}
+
+.et-candidate > td:nth-child(2) {
+  padding-left: 1.5rem;
+}
+
+.et-candidate-name {
+  display: block;
+}
+
+.et-annotation {
+  display: block;
+  max-width: 28rem;
+  font-weight: normal;
+  font-size: 0.75rem;
+  color: var(--et-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --- empty states and paging ---------------------------------------------- */
+.et-empty {
+  padding: 1.5rem;
+  border: 1px dashed var(--border, #d9dde3);
+  border-radius: 6px;
+  text-align: center;
+}
+
+.et-empty p {
+  margin: 0.25rem 0;
+}
+
+.et-no-match {
+  text-align: center !important;
+  padding: 1rem !important;
+}
+
+.et-more {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}

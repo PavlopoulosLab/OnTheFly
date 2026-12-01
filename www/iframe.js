@@ -91,7 +91,7 @@ shinyjs.table = function (arg) {
         Shiny.onInputChange("entities", data);
       }
     };
-    xhttp.open('POST', 'http://tagger.jensenlab.org/GetEntities', true);
+    xhttp.open('POST', 'https://tagger.jensenlab.org/GetEntities', true);
     xhttp.send(extract_params);
   }
 };

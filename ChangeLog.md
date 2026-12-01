@@ -1,3 +1,13 @@
+### 2026-12-01: version 3.0.0
+OnTheFly 3.0 is a rewrite that keeps the text-mining part of OnTheFly 2.0.
+- R/Shiny is gone: the server is now a Python (FastAPI) application and the web app is written in React and TypeScript. One Docker image (`docker compose up`) contains the web app, the server and all document converters.
+- Every supported format (PDF, Office texts, spreadsheets, flat text, XML, images, PostScript, pasted text) is converted to PDF and displayed with pdf.js, keeping the original layout. pdf2htmlEX, unoconv, poppler and ImageMagick are no longer needed; OCR uses OCRmyPDF/Tesseract and PostScript uses Ghostscript.
+- Recognised entities (genes/proteins, chemicals, organisms, GO terms, tissues, diseases, environments, phenotypes) are highlighted in the document, with hover popups that link to the relevant databases.
+- New sortable entity tables: duplicates (different spellings of the same entity) are grouped with mention counts per spelling and per document, and ambiguous matches are grouped and flagged, with each candidate selectable on its own. Select all / none; gene selection is shared between the tables and the document popups.
+- Selected genes are sent to Flame 3.0 (https://flame-enricher.org) through its API, as one merged list or one list per document, and the new Flame workspace opens in a new tab.
+- Removed, because Flame 3.0 now takes care of them: functional enrichment (g:Profiler, aGOtool), literature (publication) enrichment and the STRING/STITCH interaction networks.
+- New REST API (`/api/...`), documented in README.md and docs/ARCHITECTURE.md.
+
 ### 2022-07-21:
 - Fixed a bug that prevented the processing of images with ocrmypdf versions newer than 9.6.xx.
 - Changed all calls to the EXTRACT API to HTTPS instead of HTTP.

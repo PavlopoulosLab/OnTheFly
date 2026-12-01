@@ -60,6 +60,23 @@ server <- function (input, output, session) {
   
   
   
+  #--Register per-file observers only once--####
+  # Several observe() blocks below re-run every time input$select (or input$tbl_select)
+  # changes and create one observeEvent() per file. Observers created inside an observer
+  # are not destroyed when it re-runs, so without this guard every re-run would add yet
+  # another copy and a single click would fire its handler several times (e.g. several
+  # tagger requests per "Annotate" click). File ids are unique per upload, so a key is
+  # never reused for a different file.
+  registered_observers <- new.env(parent = emptyenv())
+  first_registration <- function(key) {
+    if (exists(key, envir = registered_observers, inherits = FALSE)) {
+      return(FALSE)
+    }
+    assign(key, TRUE, envir = registered_observers)
+    TRUE
+  }
+
+
   #--Current selection (delete this?)--####
   observeEvent(input$select, {
     current_selection(input$select)
@@ -247,6 +264,7 @@ server <- function (input, output, session) {
   #----Show-hide annotation options----####
   observe({
     lapply(input$select, function(id) {
+      if (!first_registration(sprintf('showhide%s', id))) return(invisible(NULL))
       observeEvent(input[[sprintf('showhide%s', id)]], {
         show_hide_options(input[[sprintf('showhide%s', id)]],
                           sprintf('showhide%s', id),
@@ -260,6 +278,7 @@ server <- function (input, output, session) {
   #----Show annotate buttons----####  
   observe({
     lapply(input$select, function(id) {
+      if (!first_registration(sprintf('typepicker%s', id))) return(invisible(NULL))
       observeEvent(input[[sprintf('typepicker%s', id)]], {
         shinyjs::show(sprintf('annotationbtn%s', id))
         shinyjs::show(sprintf('annotreset%s', id))
@@ -276,7 +295,7 @@ server <- function (input, output, session) {
     files_to_change<-c()
     for(i in 1:length(global_positions))
     {
-      files_to_change[i]<-file_names[[i]]
+      files_to_change[i]<-file_names[[global_positions[i]]]
       # session$sendCustomMessage("handler_rename", input$select)
     }
     session$sendCustomMessage("handler_rename", files_to_change)
@@ -342,6 +361,7 @@ server <- function (input, output, session) {
   #----Run annotation with EXTRACT----####
   observe({
     lapply(input$select, function(id){
+      if (!first_registration(sprintf('annotationbtn%s', id))) return(invisible(NULL))
       observeEvent(input[[sprintf('annotationbtn%s', id)]], {
         if (!is.null(input[[sprintf('typepicker%s', id)]])) {
           shinyjs::show(sprintf('info%s', id))
@@ -398,6 +418,7 @@ server <- function (input, output, session) {
   #----Reset Annotation form ---#### 
   observe({
     lapply(input$select, function(id){
+      if (!first_registration(sprintf('annotreset%s', id))) return(invisible(NULL))
       observeEvent(input[[sprintf('annotreset%s', id)]], {
         updatePickerInput(session, sprintf('typepicker%s', id), selected= filterchoices )
         updatePickerInput(session, sprintf('orgpicker%s', id), selected= "Homo sapiens (Human) [NCBI Tax. ID: 9606]" )
@@ -441,14 +462,17 @@ server <- function (input, output, session) {
         dt_proxy <- DT::dataTableProxy(sprintf('tblentities%s', variable[[1]]))
         
         #---- Select / Deselect all rows---#
-        observeEvent(input[[sprintf('tbl_sel%s', variable[[1]])]], {
-          if (isTRUE(input[[sprintf('tbl_sel%s', variable[[1]])]])) {
-            DT::selectRows(dt_proxy, input[[sprintf('%s_rows_all', sprintf('tblentities%s', variable[[1]]))]])
-          } 
-          else {
-            DT::selectRows(dt_proxy, NULL)
-          }
-        })
+        # (registered once per document; re-annotating the same document must not add copies)
+        if (first_registration(sprintf('tbl_sel%s', variable[[1]]))) {
+          observeEvent(input[[sprintf('tbl_sel%s', variable[[1]])]], {
+            if (isTRUE(input[[sprintf('tbl_sel%s', variable[[1]])]])) {
+              DT::selectRows(dt_proxy, input[[sprintf('%s_rows_all', sprintf('tblentities%s', variable[[1]]))]])
+            }
+            else {
+              DT::selectRows(dt_proxy, NULL)
+            }
+          })
+        }
       }
       else {
         lapply(input$select, function(id) {
@@ -491,6 +515,7 @@ server <- function (input, output, session) {
   #----Show table in combined dataset tab-----####
   observe(
     lapply(input[["tbl_select"]], function(id) {
+      if (!first_registration(sprintf('select%s', id))) return(invisible(NULL))
       observeEvent(input[[sprintf('select%s', id)]], {
         data2 <- req_tables[[ toString(id) ]]
         react_df <- eventReactive(input[[sprintf('tblchoose%s', id)]], {
@@ -796,6 +821,7 @@ server <- function (input, output, session) {
   #----ZoomIframe content----####
   observe({
     lapply(input$select, function(id){
+      if (!first_registration(sprintf('zoom%s', id))) return(invisible(NULL))
       observeEvent(input[[toString(id)]], {
         req(input$select)
         js$ZoomInIframe(input[[toString(id)]]);
@@ -876,7 +902,7 @@ server <- function (input, output, session) {
     showModal(modalDialog(span('Analysis in Progress, please wait...', style='color:lightseagreen'), footer = NULL, style = 'font-size:20px; text-align:center;position:absolute;top:50%;left:50%'))
     
     #a quick POST request to see if the gProfiler service is available
-    gprof_check <- POST(get_base_url(), timeout(connect_timeout))
+    # (the availability check must only happen inside tryCatch, otherwise a timeout aborts the observer)
     tryCatch(
       expr={
         gprof_check <- POST(get_base_url(), timeout(connect_timeout))
@@ -2406,6 +2432,7 @@ server <- function (input, output, session) {
   #-go to organisms list events-####
   observe(
     lapply(input[["select"]], function(id) {
+      if (!first_registration(sprintf('org_list%s', id))) return(invisible(NULL))
       observeEvent(input[[sprintf('org_list%s', id)]], {
         shinyjs::show("annotate_redirect_org")
         updateTabItems(session, "dashboardtabs", "help")

@@ -1,0 +1,101 @@
+# OnTheFly 3.0: one image with the web app (built by Node) and the FastAPI server.
+#
+#   docker build -t onthefly:3.0 .
+#   docker run -d -p 8080:8080 -v onthefly-data:/data onthefly:3.0
+#
+# or simply: docker compose up -d   (then open http://localhost:8080)
+
+# ---------------------------------------------------------------------------
+# Stage 1: build the React front end (output: /src/frontend/dist)
+# ---------------------------------------------------------------------------
+FROM node:22-bookworm-slim AS frontend
+
+WORKDIR /src/frontend
+
+# Install dependencies first so this layer is cached until the lock file changes.
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+
+COPY frontend/ ./
+RUN npm run build
+
+
+# ---------------------------------------------------------------------------
+# Stage 2: Python runtime with the document converters
+# ---------------------------------------------------------------------------
+FROM python:3.12-slim-bookworm AS runtime
+
+LABEL org.opencontainers.image.title="OnTheFly" \
+      org.opencontainers.image.version="3.0.0" \
+      org.opencontainers.image.description="Biomedical named-entity recognition in documents; gene lists go to Flame 3.0 for functional enrichment" \
+      org.opencontainers.image.source="https://github.com/PavlopoulosLab/OnTheFly" \
+      org.opencontainers.image.licenses="GPL-3.0-only"
+
+# Optional converters (the server reports which ones it finds in /api/config):
+#   LibreOffice  .doc .docx .odt .rtf .xls .xlsx .ods -> PDF
+#   OCRmyPDF     images and scanned PDFs -> searchable PDF (Tesseract + English data;
+#                pngquant and unpaper are optional OCRmyPDF helpers)
+#   Ghostscript  .ps .eps -> PDF (also required by OCRmyPDF)
+# The fonts give LibreOffice metric-compatible replacements for common Office fonts.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+        libreoffice-writer \
+        libreoffice-calc \
+        ghostscript \
+        ocrmypdf \
+        tesseract-ocr \
+        tesseract-ocr-eng \
+        pngquant \
+        unpaper \
+        fonts-dejavu \
+        fonts-liberation \
+ && rm -rf /var/lib/apt/lists/*
+
+# uv pinned to the release that wrote backend/uv.lock (lock format revision 5).
+COPY --from=ghcr.io/astral-sh/uv:0.12.23 /uv /bin/uv
+
+# Use the image's Python 3.12 (not the Debian python3 that ocrmypdf pulls in), never download one,
+# copy files into the venv instead of hard-linking, and precompile bytecode for a faster start.
+ENV UV_PYTHON=/usr/local/bin/python3.12 \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_LINK_MODE=copy \
+    UV_COMPILE_BYTECODE=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /app/backend
+
+# Dependencies first (cached until pyproject.toml or uv.lock changes), then the package itself.
+COPY backend/pyproject.toml backend/uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project
+
+COPY backend/ ./
+RUN uv sync --frozen --no-dev
+
+COPY --from=frontend /src/frontend/dist /app/frontend/dist
+COPY LICENSE /app/LICENSE
+
+# Unprivileged user. It needs a writable home: LibreOffice keeps its profile there.
+# /data holds uploaded and converted documents (mounted as a volume by docker-compose.yml).
+RUN useradd --create-home --home-dir /home/onthefly --shell /usr/sbin/nologin --uid 10001 onthefly \
+ && mkdir -p /data \
+ && chown onthefly:onthefly /data
+
+ENV PATH="/app/backend/.venv/bin:${PATH}" \
+    HOME=/home/onthefly \
+    ONTHEFLY_STATIC_DIR=/app/frontend/dist \
+    ONTHEFLY_STORAGE_DIR=/data \
+    FORWARDED_ALLOW_IPS="*"
+
+USER onthefly
+
+EXPOSE 8080
+VOLUME ["/data"]
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD ["python", "-c", "import urllib.request, sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/api/health', timeout=4).status == 200 else 1)"]
+
+# --proxy-headers: honour X-Forwarded-Proto/-For from the reverse proxy in front of the container, from
+# the addresses in FORWARDED_ALLOW_IPS (read by uvicorn; "*" because a proxy's address on a Docker network
+# is not known in advance; narrow it if the container port is reachable without the proxy).
+CMD ["uvicorn", "onthefly.main:app", "--host", "0.0.0.0", "--port", "8080", "--proxy-headers"]

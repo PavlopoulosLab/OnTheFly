@@ -1,0 +1,45 @@
+# Only frontend/ and backend/ are needed to build the image.
+
+# Version control, editors, OS files
+.git
+.gitignore
+.github
+.vscode
+.idea
+**/.DS_Store
+
+# Docker files themselves
+Dockerfile
+docker-compose.yml
+.dockerignore
+.env
+.env.*
+
+# Build outputs and local environments (rebuilt inside the image)
+**/node_modules
+frontend/dist
+backend/.venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/*.egg-info
+**/.mypy_cache
+**/.ruff_cache
+backend/tests
+
+# Documentation and example data (not used at run time)
+docs
+*.md
+examples
+Supplementary_Material
+
+# OnTheFly 2.0 (R/Shiny) files
+*.R
+*.Rproj
+.Rproj.user
+.Rhistory
+.RData
+install_dependencies.sh
+organisms_with_kegg.csv
+ChangeLog.txt
+www

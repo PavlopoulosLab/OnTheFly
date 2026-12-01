@@ -1,0 +1,571 @@
+// Sortable, filterable table of the entities found in one document (or all documents), with selection.
+
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { CATEGORIES, CATEGORY_BY_KEY, categoryOf, isGene } from '../categories'
+import { displayId, linksFor } from '../links'
+import type { CategoryKey, EntityRef, LoadedDocument, ProteinInfo, RefKey, SelectionProps } from '../types'
+import { parseRefKey, refKey } from '../types'
+import type { Mention } from './grouping'
+import { groupEntities } from './grouping'
+import type { EntityRow, SortKey, SortState } from './rows'
+import {
+  allSelectableKeys,
+  buildRows,
+  candidateName,
+  filterRows,
+  formatSurfaces,
+  rowsToCsv,
+  selectAllKeys,
+  shownCandidates,
+  sortRows,
+} from './rows'
+import './tables.css'
+
+export interface EntityTableProps extends SelectionProps {
+  docs: LoadedDocument[]
+  /** null = all documents (adds a Documents column). */
+  scopeDocId: string | null
+  proteinInfo: Record<string, ProteinInfo>
+  onFocusMention: (m: Mention) => void
+}
+
+/** Rows rendered at first; more on request (keeps thousands of entities responsive without virtualisation). */
+const PAGE_SIZE = 250
+/** Surface forms shown in the Matched text cell before "+n more". */
+const MAX_SURFACES = 4
+
+const DEFAULT_SORT: SortState = { key: 'mentions', dir: 'desc' }
+/** Numeric columns start descending, text columns ascending. */
+const NUMERIC: ReadonlySet<SortKey> = new Set<SortKey>(['mentions', 'documents'])
+
+/** Keeps a ref pointing at the latest value, so memoised callbacks can stay stable. */
+function useLatest<T>(value: T) {
+  const ref = useRef(value)
+  ref.current = value
+  return ref
+}
+
+export default function EntityTable({ docs, scopeDocId, proteinInfo, onFocusMention, selected, onSelect }: EntityTableProps) {
+  const groups = useMemo(() => groupEntities(docs, scopeDocId), [docs, scopeDocId])
+  const rows = useMemo(() => buildRows(groups, docs, proteinInfo), [groups, docs, proteinInfo])
+  const showDocs = scopeDocId === null
+
+  // --- filters and sort ---------------------------------------------------
+  const [hidden, setHidden] = useState<ReadonlySet<CategoryKey>>(() => new Set())
+  const [query, setQuery] = useState('')
+  const deferredQuery = useDeferredValue(query)
+  const [sort, setSort] = useState<SortState>(DEFAULT_SORT)
+  const [includeAmbiguous, setIncludeAmbiguous] = useState(false)
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
+  const [limit, setLimit] = useState(PAGE_SIZE)
+  // Which mention of each group was focused last (index into group.mentions).
+  const [cursors, setCursors] = useState<ReadonlyMap<string, number>>(() => new Map())
+
+  const categoryCounts = useMemo(() => {
+    const counts = new Map<CategoryKey, number>()
+    for (const r of rows) for (const c of r.group.categories) counts.set(c, (counts.get(c) ?? 0) + 1)
+    return counts
+  }, [rows])
+  const presentCategories = useMemo(() => CATEGORIES.filter((c) => categoryCounts.has(c.key)), [categoryCounts])
+  const shown = useMemo<ReadonlySet<CategoryKey>>(
+    () => new Set(CATEGORIES.map((c) => c.key).filter((k) => !hidden.has(k))),
+    [hidden],
+  )
+
+  const visible = useMemo(() => sortRows(filterRows(rows, shown, deferredQuery), sort), [rows, shown, deferredQuery, sort])
+
+  // Show the first page again whenever the filtered set changes.
+  useEffect(() => setLimit(PAGE_SIZE), [shown, deferredQuery, scopeDocId])
+
+  // --- selection ------------------------------------------------------------
+  const targetKeys = useMemo(() => selectAllKeys(visible, shown, includeAmbiguous), [visible, shown, includeAmbiguous])
+  const clearableKeys = useMemo(() => allSelectableKeys(visible, shown), [visible, shown])
+  const targetSelected = useMemo(() => targetKeys.filter((k) => selected.has(k)).length, [targetKeys, selected])
+  const headerState: 'all' | 'some' | 'none' =
+    targetKeys.length > 0 && targetSelected === targetKeys.length ? 'all' : targetSelected > 0 ? 'some' : 'none'
+  const geneCount = useMemo(() => [...selected].filter((k) => isGene(parseRefKey(k))).length, [selected])
+
+  const headerBox = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (headerBox.current) headerBox.current.indeterminate = headerState === 'some'
+  }, [headerState])
+
+  // --- stable row callbacks -------------------------------------------------
+  const latest = useLatest({ onSelect, onFocusMention, cursors })
+  const toggleKey = useCallback((key: RefKey, on: boolean) => latest.current.onSelect([key], on), [latest])
+  const toggleExpanded = useCallback((id: string) => {
+    setExpanded((prev) => {
+      const next = new Set(prev)
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
+  }, [])
+  const focusNext = useCallback(
+    (row: EntityRow) => {
+      const { mentions } = row.group
+      if (!mentions.length) return
+      const prev = latest.current.cursors.get(row.group.id)
+      const index = prev === undefined ? 0 : (prev + 1) % mentions.length
+      setCursors((c) => new Map(c).set(row.group.id, index))
+      latest.current.onFocusMention(mentions[index])
+    },
+    [latest],
+  )
+
+  const onSort = (key: SortKey) =>
+    setSort((s) => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: NUMERIC.has(key) ? 'desc' : 'asc' }))
+
+  const toggleCategory = (key: CategoryKey) =>
+    setHidden((prev) => {
+      const next = new Set(prev)
+      if (!next.delete(key)) next.add(key)
+      return next
+    })
+
+  const downloadCsv = () => {
+    const csv = rowsToCsv(visible, { includeDocuments: showDocs, proteinInfo, shown })
+    const scopeName = showDocs ? 'all-documents' : docs.find((d) => d.info.id === scopeDocId)?.info.name ?? 'document'
+    const url = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `onthefly-entities-${scopeName.replace(/[^\w.-]+/g, '_')}.csv`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 0)
+  }
+
+  // --- empty states ---------------------------------------------------------
+  const scopedDocs = showDocs ? docs : docs.filter((d) => d.info.id === scopeDocId)
+  const anyAnnotated = scopedDocs.some((d) => d.annotation && d.pageTexts)
+  if (!anyAnnotated) {
+    return (
+      <div className="et-empty" role="status">
+        <p>No annotated document yet.</p>
+        <p className="et-muted">Annotate a document and the genes, chemicals, diseases and other entities it mentions will be listed here.</p>
+      </div>
+    )
+  }
+  if (rows.length === 0) {
+    return (
+      <div className="et-empty" role="status">
+        <p>No entities were found{showDocs ? ' in the annotated documents' : ' in this document'}.</p>
+        <p className="et-muted">Try other entity categories or another organism in the annotation options.</p>
+      </div>
+    )
+  }
+
+  const shownRows = visible.slice(0, limit)
+  const colCount = showDocs ? 7 : 6
+
+  return (
+    <div className="et">
+      <div className="et-chips" role="group" aria-label="Filter by category">
+        {presentCategories.map((c) => (
+          <button
+            key={c.key}
+            type="button"
+            className="et-chip"
+            aria-pressed={!hidden.has(c.key)}
+            onClick={() => toggleCategory(c.key)}
+            title={hidden.has(c.key) ? `Show ${c.label}` : `Hide ${c.label}`}
+          >
+            <span className="et-swatch" style={{ background: c.color }} aria-hidden="true" />
+            {c.label}
+            <span className="et-chip-count">{categoryCounts.get(c.key)}</span>
+          </button>
+        ))}
+        {hidden.size > 0 && (
+          <button type="button" className="et-link-button" onClick={() => setHidden(new Set())}>
+            Show all
+          </button>
+        )}
+      </div>
+
+      <div className="et-toolbar">
+        <input
+          type="search"
+          className="et-search"
+          placeholder="Search names, identifiers, matched text…"
+          aria-label="Search entities"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <button type="button" onClick={() => targetKeys.length && onSelect(targetKeys, true)} disabled={targetKeys.length === 0}>
+          Select all
+        </button>
+        <button type="button" onClick={() => clearableKeys.length && onSelect(clearableKeys, false)} disabled={clearableKeys.length === 0}>
+          Select none
+        </button>
+        <label className="et-check-label">
+          <input type="checkbox" checked={includeAmbiguous} onChange={(e) => setIncludeAmbiguous(e.target.checked)} />
+          Include ambiguous candidates in Select all
+        </label>
+        <button type="button" className="et-csv" onClick={downloadCsv} disabled={visible.length === 0}>
+          Download CSV
+        </button>
+      </div>
+
+      <p className="et-status" aria-live="polite">
+        <strong>{selected.size}</strong> selected
+        {selected.size > 0 && <> ({geneCount} {geneCount === 1 ? 'gene/protein' : 'genes/proteins'})</>}
+        <span className="et-muted">
+          {' · '}
+          {visible.length === rows.length ? `${rows.length} entities` : `${visible.length} of ${rows.length} entities shown`}
+        </span>
+      </p>
+
+      <div className="et-scroll">
+        <table className="et-table">
+          <caption className="et-sr-only">
+            Entities found {showDocs ? 'in all documents' : 'in the current document'}. Column headers sort the table.
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col" className="et-col-check">
+                <input
+                  ref={headerBox}
+                  type="checkbox"
+                  aria-label={headerState === 'all' ? 'Deselect all shown entities' : 'Select all shown entities'}
+                  checked={headerState === 'all'}
+                  disabled={targetKeys.length === 0}
+                  onChange={() => onSelect(targetKeys, headerState !== 'all')}
+                />
+              </th>
+              <SortHeader k="name" label="Name" sort={sort} onSort={onSort} />
+              <SortHeader k="category" label="Category" sort={sort} onSort={onSort} />
+              <SortHeader k="identifier" label="Identifier" sort={sort} onSort={onSort} />
+              <SortHeader k="matched" label="Matched text" sort={sort} onSort={onSort} />
+              <SortHeader k="mentions" label="Mentions" sort={sort} onSort={onSort} numeric />
+              {showDocs && <SortHeader k="documents" label="Documents" sort={sort} onSort={onSort} numeric />}
+            </tr>
+          </thead>
+          <tbody>
+            {shownRows.length === 0 && (
+              <tr>
+                <td colSpan={colCount} className="et-no-match">
+                  No entities match the current filters.{' '}
+                  <button
+                    type="button"
+                    className="et-link-button"
+                    onClick={() => {
+                      setQuery('')
+                      setHidden(new Set())
+                    }}
+                  >
+                    Clear filters
+                  </button>
+                </td>
+              </tr>
+            )}
+            {shownRows.map((row) =>
+              row.group.ambiguous ? (
+                <AmbiguousRows
+                  key={row.group.id}
+                  row={row}
+                  shown={shown}
+                  selectedKeys={selectedSignature(row, selected)}
+                  expanded={expanded.has(row.group.id)}
+                  cursor={cursors.get(row.group.id)}
+                  showDocs={showDocs}
+                  proteinInfo={proteinInfo}
+                  onToggleKey={toggleKey}
+                  onToggleExpanded={toggleExpanded}
+                  onFocusNext={focusNext}
+                />
+              ) : (
+                <EntityRowView
+                  key={row.group.id}
+                  row={row}
+                  checked={selected.has(row.group.id)}
+                  cursor={cursors.get(row.group.id)}
+                  showDocs={showDocs}
+                  proteinInfo={proteinInfo}
+                  onToggleKey={toggleKey}
+                  onFocusNext={focusNext}
+                />
+              ),
+            )}
+          </tbody>
+        </table>
+      </div>
+      {visible.length > limit && (
+        <div className="et-more">
+          <button type="button" onClick={() => setLimit((l) => l + PAGE_SIZE * 4)}>
+            Show {Math.min(PAGE_SIZE * 4, visible.length - limit)} more
+          </button>
+          <span className="et-muted">
+            {limit} of {visible.length} rows shown
+          </span>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Selected candidate keys of an ambiguous row as one string, so the memoised row re-renders only when they change. */
+function selectedSignature(row: EntityRow, selected: ReadonlySet<RefKey>): string {
+  return row.group.candidates
+    .map(refKey)
+    .filter((k) => selected.has(k))
+    .join('|')
+}
+
+// ---------------------------------------------------------------------------
+// Pieces
+// ---------------------------------------------------------------------------
+
+function SortHeader({
+  k,
+  label,
+  sort,
+  onSort,
+  numeric,
+}: {
+  k: SortKey
+  label: string
+  sort: SortState
+  onSort: (k: SortKey) => void
+  numeric?: boolean
+}) {
+  const active = sort.key === k
+  return (
+    <th scope="col" aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'} className={numeric ? 'et-num' : undefined}>
+      <button type="button" className="et-sort" onClick={() => onSort(k)}>
+        {label}
+        <span className="et-sort-icon" aria-hidden="true">
+          {active ? (sort.dir === 'asc' ? '▲' : '▼') : '↕'}
+        </span>
+      </button>
+    </th>
+  )
+}
+
+function CategoryCell({ refs }: { refs: EntityRef[] }) {
+  const cats = [...new Set(refs.map((r) => categoryOf(r)!.key))].map((k) => CATEGORY_BY_KEY[k])
+  return (
+    <>
+      {cats.map((c) => (
+        <span key={c.key} className="et-category">
+          <span className="et-swatch" style={{ background: c.color }} aria-hidden="true" />
+          {c.label}
+        </span>
+      ))}
+    </>
+  )
+}
+
+function IdentifierCell({ entity, protein }: { entity: EntityRef; protein?: ProteinInfo }) {
+  return (
+    <>
+      <code className="et-id">{displayId(entity)}</code>
+      <span className="et-links">
+        {linksFor(entity, protein).map((l) => (
+          <a key={l.label} href={l.url} target="_blank" rel="noopener noreferrer" title={`Open ${displayId(entity)} in ${l.label}`}>
+            {l.label}
+          </a>
+        ))}
+      </span>
+    </>
+  )
+}
+
+function SurfacesCell({ row }: { row: EntityRow }) {
+  const { surfaces } = row.group
+  return (
+    <span title={surfaces.length > MAX_SURFACES ? formatSurfaces(row) : undefined}>
+      {surfaces.slice(0, MAX_SURFACES).map((s, i) => (
+        <span key={s.text} className="et-surface">
+          {i > 0 && ', '}
+          {s.text}
+          <span className="et-times"> ×{s.count}</span>
+        </span>
+      ))}
+      {surfaces.length > MAX_SURFACES && <span className="et-muted">, +{surfaces.length - MAX_SURFACES} more</span>}
+    </span>
+  )
+}
+
+function MentionsCell({ row, cursor, onFocusNext }: { row: EntityRow; cursor?: number; onFocusNext: (row: EntityRow) => void }) {
+  const n = row.mentionCount
+  const label = cursor === undefined ? `${n}` : `${cursor + 1} / ${n}`
+  return (
+    <button
+      type="button"
+      className="et-mentions"
+      onClick={() => onFocusNext(row)}
+      title={n === 1 ? 'Show the mention in the document' : 'Show the next mention in the document'}
+      aria-label={`${n} ${n === 1 ? 'mention' : 'mentions'}${cursor === undefined ? '' : `, showing ${cursor + 1}`}. Show ${n === 1 ? 'it' : 'the next one'} in the document`}
+    >
+      {label}
+    </button>
+  )
+}
+
+function DocumentsCell({ row }: { row: EntityRow }) {
+  return (
+    <ul className="et-docs">
+      {row.docCounts.map((d) => (
+        <li key={d.docId}>
+          {d.name} <span className="et-times">({d.count})</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+interface RowCallbacks {
+  showDocs: boolean
+  proteinInfo: Record<string, ProteinInfo>
+  onToggleKey: (key: RefKey, on: boolean) => void
+  onFocusNext: (row: EntityRow) => void
+}
+
+const EntityRowView = memo(function EntityRowView({
+  row,
+  checked,
+  cursor,
+  showDocs,
+  proteinInfo,
+  onToggleKey,
+  onFocusNext,
+}: RowCallbacks & { row: EntityRow; checked: boolean; cursor?: number }) {
+  const entity = row.group.candidates[0]
+  const protein = isGene(entity) ? proteinInfo[entity.id] : undefined
+  return (
+    <tr className={checked ? 'et-selected' : undefined}>
+      <td className="et-col-check">
+        <input
+          type="checkbox"
+          checked={checked}
+          onChange={(e) => onToggleKey(row.group.id, e.target.checked)}
+          aria-label={`Select ${row.name}`}
+        />
+      </td>
+      <td className="et-name" title={protein?.annotation || undefined}>
+        {row.name}
+      </td>
+      <td>
+        <CategoryCell refs={row.group.candidates} />
+      </td>
+      <td>
+        <IdentifierCell entity={entity} protein={protein} />
+      </td>
+      <td>
+        <SurfacesCell row={row} />
+      </td>
+      <td className="et-num">
+        <MentionsCell row={row} cursor={cursor} onFocusNext={onFocusNext} />
+      </td>
+      {showDocs && (
+        <td>
+          <DocumentsCell row={row} />
+        </td>
+      )}
+    </tr>
+  )
+})
+
+const AmbiguousRows = memo(function AmbiguousRows({
+  row,
+  shown,
+  selectedKeys,
+  expanded,
+  cursor,
+  showDocs,
+  proteinInfo,
+  onToggleKey,
+  onToggleExpanded,
+  onFocusNext,
+}: RowCallbacks & {
+  row: EntityRow
+  /** Shown categories: sub-rows list only candidates in these. */
+  shown: ReadonlySet<CategoryKey>
+  /** Selected candidate keys joined by '|'. */
+  selectedKeys: string
+  expanded: boolean
+  cursor?: number
+  onToggleExpanded: (id: string) => void
+}) {
+  const selectedSet = new Set(selectedKeys ? selectedKeys.split('|') : [])
+  const candidates = shownCandidates(row, shown)
+  const n = row.group.candidates.length
+  const subId = `et-sub-${row.group.id.replace(/[^\w-]/g, '_')}`
+  const toggle = () => onToggleExpanded(row.group.id)
+  return (
+    <>
+      <tr className={`et-ambiguous${selectedSet.size ? ' et-selected' : ''}`}>
+        <td className="et-col-check">
+          <button
+            type="button"
+            className="et-expand"
+            aria-expanded={expanded}
+            aria-controls={expanded ? candidates.map((c) => `${subId}-${refKey(c)}`).join(' ') : undefined}
+            aria-label={`${expanded ? 'Hide' : 'Show'} the ${n} candidates of ${row.name}`}
+            onClick={toggle}
+          >
+            {expanded ? '▾' : '▸'}
+          </button>
+        </td>
+        <td className="et-name">
+          {row.name}{' '}
+          <button type="button" className="et-badge" onClick={toggle} title="This text matches several entities; expand to choose">
+            Ambiguous · {n}
+          </button>
+          {selectedSet.size > 0 && <span className="et-note">{selectedSet.size} selected</span>}
+          {row.alsoUnambiguous.size > 0 && (
+            <span className="et-note et-note-also">
+              {row.alsoUnambiguous.size === 1 ? 'one candidate' : `${row.alsoUnambiguous.size} candidates`} also found unambiguously
+            </span>
+          )}
+        </td>
+        <td>
+          <CategoryCell refs={row.group.candidates} />
+        </td>
+        <td className="et-muted">{n} candidates</td>
+        <td>
+          <SurfacesCell row={row} />
+        </td>
+        <td className="et-num">
+          <MentionsCell row={row} cursor={cursor} onFocusNext={onFocusNext} />
+        </td>
+        {showDocs && (
+          <td>
+            <DocumentsCell row={row} />
+          </td>
+        )}
+      </tr>
+      {expanded &&
+        candidates.map((c) => {
+          const key = refKey(c)
+          const protein = isGene(c) ? proteinInfo[c.id] : undefined
+          const name = candidateName(c, proteinInfo)
+          return (
+            <tr key={key} id={`${subId}-${key}`} className={`et-candidate${selectedSet.has(key) ? ' et-selected' : ''}`}>
+              <td className="et-col-check">
+                <input
+                  type="checkbox"
+                  checked={selectedSet.has(key)}
+                  onChange={(e) => onToggleKey(key, e.target.checked)}
+                  aria-label={`Select candidate ${name ?? displayId(c)} for ${row.name}`}
+                />
+              </td>
+              <td className="et-name" title={protein?.annotation || undefined}>
+                <span className="et-candidate-name">{name ?? <span className="et-muted">{row.name}</span>}</span>
+                {protein?.annotation && <span className="et-annotation">{protein.annotation}</span>}
+              </td>
+              <td>
+                <CategoryCell refs={[c]} />
+              </td>
+              <td>
+                <IdentifierCell entity={c} protein={protein} />
+              </td>
+              <td colSpan={showDocs ? 3 : 2}>
+                {row.alsoUnambiguous.has(key) && <span className="et-note et-note-also">also found unambiguously</span>}
+              </td>
+            </tr>
+          )
+        })}
+    </>
+  )
+})

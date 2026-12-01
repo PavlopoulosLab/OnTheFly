@@ -1,0 +1,173 @@
+"""Server configuration (environment variables, see docs/ARCHITECTURE.md) and static tables."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import tempfile
+from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
+
+from . import __version__
+
+PACKAGE_DIR = Path(__file__).resolve().parent
+BACKEND_DIR = PACKAGE_DIR.parent
+FONTS_DIR = PACKAGE_DIR / "fonts"
+ORGANISMS_FILE = PACKAGE_DIR / "data" / "organisms.json"
+
+VERSION = __version__
+
+# Sent with every outgoing request. The tagger sits behind Cloudflare, which rejects Python's default UA.
+USER_AGENT = f"OnTheFly/{VERSION} (+https://github.com/PavlopoulosLab/OnTheFly)"
+
+# Extension -> SourceFormat (frontend/src/types.ts). The groups follow the product requirements:
+# office texts, spreadsheets ("table"), flat text (txt/tsv/csv), images, PostScript, XML and PDF.
+EXTENSION_FORMATS: dict[str, str] = {
+    ".pdf": "pdf",
+    ".doc": "office",
+    ".docx": "office",
+    ".odt": "office",
+    ".rtf": "office",
+    ".xls": "table",
+    ".xlsx": "table",
+    ".ods": "table",
+    ".txt": "text",
+    ".tsv": "text",
+    ".csv": "text",
+    ".xml": "xml",
+    ".bmp": "image",
+    ".png": "image",
+    ".jpg": "image",
+    ".jpeg": "image",
+    ".tif": "image",
+    ".tiff": "image",
+    ".ps": "postscript",
+    ".eps": "postscript",
+}
+ACCEPTED_EXTENSIONS: list[str] = list(EXTENSION_FORMATS)
+
+# Category key -> tagger entity type code (frontend/src/categories.ts). Proteins use the organism's taxid.
+CATEGORY_CODES: dict[str, int | None] = {
+    "protein": None,
+    "chemical": -1,
+    "organism": -2,
+    "go_bp": -21,
+    "go_cc": -22,
+    "go_mf": -23,
+    "tissue": -25,
+    "disease": -26,
+    "environment": -27,
+    "apo": -28,
+    "fypo": -29,
+    "mpheno": -30,
+    "nbo": -31,
+    "mammalian_phenotype": -36,
+}
+
+# Where LibreOffice lives when it is installed as a macOS app bundle (not on PATH).
+_MAC_SOFFICE = "/Applications/LibreOffice.app/Contents/MacOS/soffice"
+
+
+def _env_int(name: str, default: int, minimum: int = 1) -> int:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return max(minimum, int(float(raw)))
+    except ValueError:
+        return default
+
+
+def _find_binary(name: str, fallbacks: tuple[str, ...] = ()) -> str | None:
+    """Absolute path of an executable (a bare name is looked up on PATH), or None."""
+    found = shutil.which(name)
+    if found:
+        return found
+    for candidate in fallbacks:
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
+@dataclass(frozen=True)
+class Converters:
+    """Resolved paths of the optional external converters (None = not installed)."""
+
+    soffice: str | None
+    ocrmypdf: str | None
+    tesseract: str | None
+    gs: str | None
+
+    @property
+    def libreoffice(self) -> bool:
+        return self.soffice is not None
+
+    @property
+    def ocr(self) -> bool:
+        # OCRmyPDF is only useful with Tesseract next to it.
+        return self.ocrmypdf is not None and self.tesseract is not None
+
+    @property
+    def ghostscript(self) -> bool:
+        return self.gs is not None
+
+    @classmethod
+    def detect(cls) -> "Converters":
+        return cls(
+            soffice=_find_binary(os.environ.get("SOFFICE_BIN", "soffice"), (_MAC_SOFFICE,)),
+            ocrmypdf=_find_binary(os.environ.get("OCRMYPDF_BIN", "ocrmypdf")),
+            tesseract=_find_binary("tesseract"),
+            gs=_find_binary(os.environ.get("GS_BIN", "gs")),
+        )
+
+
+@dataclass(frozen=True)
+class Settings:
+    max_file_mb: int = 10
+    max_files: int = 10
+    storage_dir: Path = field(default_factory=lambda: Path(tempfile.gettempdir()) / "onthefly")
+    retention_hours: int = 24
+    convert_timeout_s: int = 180
+    static_dir: Path = BACKEND_DIR.parent / "frontend" / "dist"
+    tagger_url: str = "https://tagger.jensenlab.org"
+    string_url: str = "https://string-db.org"
+    flame_url: str = "https://flame-enricher.org"
+    converters: Converters = field(default_factory=Converters.detect)
+
+    @property
+    def max_file_bytes(self) -> int:
+        return self.max_file_mb * 1024 * 1024
+
+    @classmethod
+    def from_env(cls) -> "Settings":
+        storage = os.environ.get("ONTHEFLY_STORAGE_DIR", "").strip()
+        static = os.environ.get("ONTHEFLY_STATIC_DIR", "").strip()
+        static_dir = Path(static) if static else BACKEND_DIR.parent / "frontend" / "dist"
+        if not static_dir.is_absolute():
+            static_dir = (BACKEND_DIR / static_dir).resolve()
+        return cls(
+            max_file_mb=_env_int("ONTHEFLY_MAX_FILE_MB", 10),
+            max_files=_env_int("ONTHEFLY_MAX_FILES", 10),
+            storage_dir=Path(storage) if storage else Path(tempfile.gettempdir()) / "onthefly",
+            retention_hours=_env_int("ONTHEFLY_RETENTION_HOURS", 24),
+            convert_timeout_s=_env_int("ONTHEFLY_CONVERT_TIMEOUT_S", 180, minimum=5),
+            static_dir=static_dir,
+            tagger_url=os.environ.get("TAGGER_URL", "https://tagger.jensenlab.org").rstrip("/"),
+            string_url=os.environ.get("STRING_URL", "https://string-db.org").rstrip("/"),
+            flame_url=os.environ.get("FLAME_URL", "https://flame-enricher.org").rstrip("/"),
+            converters=Converters.detect(),
+        )
+
+
+@lru_cache(maxsize=1)
+def load_organisms() -> list[dict]:
+    """Organisms offered in the UI: [{taxid, species, common, inFlame}]."""
+    with ORGANISMS_FILE.open(encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+@lru_cache(maxsize=1)
+def organisms_by_taxid() -> dict[int, dict]:
+    return {int(o["taxid"]): o for o in load_organisms()}
