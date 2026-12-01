@@ -26,7 +26,7 @@ export default function About({ config }: { config: AppConfig | null }) {
         <h2 id="about-team">Team</h2>
         <p>
           OnTheFly is developed and maintained by the{' '}
-          <ExtLink href="https://bib.fleming.gr">Bioinformatics and Integrative Biology Lab</ExtLink> at the{' '}
+          <ExtLink href="https://www.pavlopouloslab.info/">Bioinformatics and Integrative Biology Lab</ExtLink> at the{' '}
           <ExtLink href="https://www.fleming.gr">Biomedical Sciences Research Center “Alexander Fleming”</ExtLink>,
           Greece.
         </p>
