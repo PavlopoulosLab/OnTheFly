@@ -171,6 +171,12 @@ export default function Help({ config, organisms, examples }: HelpProps) {
             <strong>Changed the options?</strong> After changing the organism or the entity types, click{' '}
             <em>Re-annotate</em> to annotate all documents again with the new settings.
           </li>
+          <li>
+            <strong>Light or dark?</strong> The button at the top right switches between <em>System</em> (follows your
+            computer's setting), <em>Light</em> and <em>Dark</em>; your choice is remembered in this browser. Document
+            pages stay white, like paper, so that the highlights keep their colours; charts and heat maps use colours
+            chosen for each theme, and their SVG downloads look as on screen.
+          </li>
         </ol>
       </Section>
 
@@ -295,7 +301,7 @@ export default function Help({ config, organisms, examples }: HelpProps) {
             frequent genes or diseases.
           </li>
           <li>
-            <strong>Word cloud</strong> of the 80 most frequent terms of the chosen tab: the larger and darker a word,
+            <strong>Word cloud</strong> of the 80 most frequent terms of the chosen tab: the larger and stronger in colour a word,
             the more often it is mentioned.
           </li>
           <li>
@@ -319,7 +325,7 @@ export default function Help({ config, organisms, examples }: HelpProps) {
         <p>
           The <em>Document similarity</em> card of the <em>Statistics</em> tab compares every pair of documents (and,
           for workbooks, every worksheet) by the terms they contain, and shows the result as a heat map: one row and one
-          column per document, the darker a cell the more similar the two documents. Use <em>All documents</em> above to
+          column per document; the stronger the blue of a cell, the more similar the two documents. Use <em>All documents</em> above to
           compare different files, or show a single workbook to compare its sheets.
         </p>
         <ul>
@@ -341,12 +347,12 @@ export default function Help({ config, organisms, examples }: HelpProps) {
           </li>
           <li>
             <strong>Order</strong>: <em>similar documents together</em> clusters the documents (average-linkage
-            hierarchical clustering), so groups of related documents form dark blocks; <em>as opened</em> keeps the tab
+            hierarchical clustering), so groups of related documents form blocks of strong colour; <em>as opened</em> keeps the tab
             order. For workbooks, <em>Compare</em> chooses between each worksheet and whole files.
           </li>
           <li>
             The colours run from no shared term (light grey, “–”) to the most similar pair shown (dark blue), so that
-            small differences remain visible; the exact values are in the cells, the tooltips, the table view and the
+            small differences remain visible (in the dark theme the scale runs from dark to bright blue); the exact values are in the cells, the tooltips, the table view and the
             CSV download. The grey diagonal compares a document with itself.
           </li>
           <li>

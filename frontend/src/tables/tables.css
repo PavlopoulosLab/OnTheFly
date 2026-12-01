@@ -7,11 +7,11 @@
   --et-head-bg: var(--surface-2, #f5f7fa);
   --et-selected-bg: var(--selected-bg, #eaf2ff);
   /* Flame 3.0 table look: light grey header, zebra rows, hover tint. */
-  --et-head-bg-flame: #f6f8fa;
-  --et-zebra: rgba(140, 149, 159, 0.06);
-  --et-hover: rgba(31, 111, 235, 0.07);
-  --et-amb: #8a4b00;
-  --et-amb-bg: #fff3df;
+  --et-head-bg-flame: var(--surface-3, #f6f8fa);
+  --et-zebra: var(--zebra, rgba(140, 149, 159, 0.06));
+  --et-hover: var(--hover, rgba(31, 111, 235, 0.07));
+  --et-amb: var(--amb, #8a4b00);
+  --et-amb-bg: var(--amb-bg, #fff3df);
   font-size: 0.875rem;
   display: flex;
   flex-direction: column;
@@ -314,7 +314,7 @@ th[aria-sort='descending'] .et-sort-icon {
   padding: 0.0625rem 0.5rem;
   border: 1px solid var(--et-amb);
   border-radius: 999px;
-  background: #fff;
+  background: var(--surface, #fff);
   color: var(--et-amb);
   font: inherit;
   font-size: 0.75rem;
@@ -334,7 +334,7 @@ th[aria-sort='descending'] .et-sort-icon {
 }
 
 .et-candidate > td {
-  background: #fffaf2;
+  background: var(--amb-row, #fffaf2);
 }
 
 .et-candidate > td:nth-child(2) {

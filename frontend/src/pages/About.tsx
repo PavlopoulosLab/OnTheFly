@@ -1,16 +1,18 @@
 // About page, adapted from about.R of OnTheFly 2.0 (features that moved to Flame 3.0 and the cookie banner are dropped).
 import { asset, DEFAULT_FLAME_URL } from '../components/Header'
+import { useTheme } from '../theme'
 import type { AppConfig } from '../types'
 import { ExtLink, OnTheFlyCitations } from './helpParts'
 
 export default function About({ config }: { config: AppConfig | null }) {
   const flameUrl = config?.flameUrl || DEFAULT_FLAME_URL
+  const theme = useTheme()
   const retention = config?.retentionHours ?? 24
 
   return (
     <article className="doc-page about-page">
       <header className="doc-hero about-hero">
-        <img src={asset('logo.svg')} alt="OnTheFly" className="about-logo" width={364} height={80} />
+        <img src={asset(theme === 'dark' ? 'logo-dark.svg' : 'logo.svg')} alt="OnTheFly" className="about-logo" width={364} height={80} />
         <div>
           <h1>About OnTheFly{config?.version ? ` ${config.version}` : ''}</h1>
           <p className="lead">

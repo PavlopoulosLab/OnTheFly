@@ -2,15 +2,72 @@
 // Marks follow the app's data-viz rules: one hue for ranked bars, bars ≤ 24px with a 4px rounded data end and a
 // square baseline, values at the bar tip in text ink, a hover tooltip on every mark, and a table view per chart.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useTheme, type Theme } from '../theme'
 import { layoutCloud, type CloudWord, type PlacedWord } from './wordcloud'
 
 /** Sequential blue ramp (light → dark), the data-viz reference palette's default sequential hue. */
 export const BLUE = ['#cde2fb', '#b7d3f6', '#9ec5f4', '#86b6ef', '#6da7ec', '#5598e7', '#3987e5', '#2a78d6', '#256abf', '#1c5cab', '#184f95', '#104281', '#0d366b']
-export const BAR = '#2a78d6'
-export const BAR_SELECTED = '#104281'
-const INK = '#1c2430'
-const INK_2 = '#5f6b7a'
-const SURFACE = '#ffffff'
+
+/** Chart colours for one theme. Dark mode has its own steps (validated against the dark surface), not an inversion. */
+export interface ChartPalette {
+  ink: string
+  ink2: string
+  surface: string
+  baseline: string
+  bar: string
+  barSelected: string
+  /** Fill of a zero cell. */
+  zero: string
+  /** Fill of the diagonal of the similarity heatmap. */
+  diag: string
+  /** Outline / colour of a selected cell or word. */
+  select: string
+  /** Sequential fills, low → high magnitude. */
+  seq: string[]
+  /** Word-cloud text colours, low → high frequency (all ≥ 4.5:1 on the surface). */
+  words: string[]
+}
+
+const LIGHT: ChartPalette = {
+  ink: '#1c2430',
+  ink2: '#5f6b7a',
+  surface: '#ffffff',
+  baseline: '#c9ced6',
+  bar: '#2a78d6',
+  barSelected: '#104281',
+  zero: '#f3f5f8',
+  diag: '#e6e9ee',
+  select: '#c2410c',
+  seq: BLUE,
+  words: BLUE.slice(7),
+}
+
+const DARK: ChartPalette = {
+  ink: '#e6edf3',
+  ink2: '#9aa5b1',
+  surface: '#161b22',
+  baseline: '#484f58',
+  bar: '#3987e5',
+  barSelected: '#9ec5f4',
+  zero: '#21262d',
+  diag: '#30363d',
+  select: '#f0883e',
+  // On a dark surface magnitude reads as brightness: dark blue → light blue.
+  seq: [...BLUE].reverse(),
+  words: BLUE.slice(0, 7).reverse(),
+}
+
+export const paletteFor = (theme: Theme): ChartPalette => (theme === 'dark' ? DARK : LIGHT)
+export const usePalette = () => paletteFor(useTheme())
+
+/** Readable text colour on a fill: dark ink on light fills, white on dark ones. */
+export function inkOn(fill: string): string {
+  const c = [1, 3, 5].map((i) => parseInt(fill.slice(i, i + 2), 16) / 255).map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4))
+  const l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+  return l > 0.3 ? '#1c2430' : '#ffffff'
+}
+/** Text on the pastel category tags: always dark (the tags keep their highlight colours in both themes). */
+const TAG_INK = '#1c2430'
 const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
 
 export const fmt = (n: number) => n.toLocaleString('en')
@@ -162,6 +219,7 @@ export function BarChart({
   labelWidth?: number
 }) {
   const [ref, width] = useWidth<HTMLDivElement>()
+  const P = usePalette()
   const max = Math.max(1, ...items.map((i) => i.value))
   const valueWidth = 56
   const plot = Math.max(80, width - labelWidth - valueWidth)
@@ -170,15 +228,16 @@ export function BarChart({
     <div ref={ref} className="st-chart">
       {width > 0 && (
         <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="group" aria-label={`Bar chart of ${valueName}`} fontFamily={FONT}>
-          <rect width={width} height={height} fill={SURFACE} />
+          <rect width={width} height={height} fill={P.surface} />
           {/* Baseline */}
-          <line x1={labelWidth} x2={labelWidth} y1={0} y2={height} stroke="#c9ced6" strokeWidth={1} />
+          <line x1={labelWidth} x2={labelWidth} y1={0} y2={height} stroke={P.baseline} strokeWidth={1} />
           {items.map((it, i) => {
             const y = i * ROW + 2
             const w = (it.value / max) * plot
             const selectable = !!onToggle && it.selectKey !== null
             const toggle = () => selectable && onToggle!(it.selectKey!, !it.selected)
-            const tagW = it.tag ? Math.min(92, it.tag.text.length * 6.2 + 12) : 0
+            // Pill wide enough for short tags such as "GO" (min 34px).
+            const tagW = it.tag ? Math.max(34, Math.min(92, it.tag.text.length * 6.2 + 16)) : 0
             const label = truncate(it.label, Math.floor((labelWidth - tagW - 16) / 7))
             return (
               <g
@@ -203,17 +262,17 @@ export function BarChart({
                 {it.tag && (
                   <g>
                     <rect x={4} y={y + 2} width={tagW - 8} height={14} rx={7} fill={it.tag.color} stroke="rgba(31,35,40,0.15)" />
-                    <text x={4 + (tagW - 8) / 2} y={y + 12.5} fontSize={9.5} textAnchor="middle" fill={INK}>
-                      {truncate(it.tag.text, Math.floor((tagW - 14) / 5.6))}
+                    <text x={4 + (tagW - 8) / 2} y={y + 12.5} fontSize={9.5} textAnchor="middle" fill={TAG_INK}>
+                      {truncate(it.tag.text, Math.max(2, Math.floor((tagW - 10) / 5.6)))}
                     </text>
                   </g>
                 )}
-                <text x={labelWidth - 8} y={y + BAR_H / 2 + 4.5} fontSize={13} textAnchor="end" fill={INK} fontWeight={it.selected ? 700 : 500}>
+                <text x={labelWidth - 8} y={y + BAR_H / 2 + 4.5} fontSize={13} textAnchor="end" fill={P.ink} fontWeight={it.selected ? 700 : 500}>
                   {it.selected ? '✓ ' : ''}
                   {label}
                 </text>
-                <path d={barPath(labelWidth + 1, y, Math.max(2, w), BAR_H)} fill={it.selected ? BAR_SELECTED : BAR} />
-                <text x={labelWidth + 1 + Math.max(2, w) + 6} y={y + BAR_H / 2 + 4.5} fontSize={12} fill={INK_2}>
+                <path d={barPath(labelWidth + 1, y, Math.max(2, w), BAR_H)} fill={it.selected ? P.barSelected : P.bar} />
+                <text x={labelWidth + 1 + Math.max(2, w) + 6} y={y + BAR_H / 2 + 4.5} fontSize={12} fill={P.ink2}>
                   {fmt(it.value)}
                 </text>
               </g>
@@ -252,18 +311,19 @@ export function Heatmap({
   const cell = Math.max(26, Math.min(56, Math.floor((width - labelW - 8) / Math.max(1, colLabels.length))))
   const w = labelW + cell * colLabels.length + 8
   const h = headH + rowLabels.length * 24 + 4
-  const ramp = BLUE
+  const P = usePalette()
+  const ramp = P.seq
   return (
     <div ref={ref} className="st-chart st-chart-scroll">
       {width > 0 && (
         <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="group" aria-label="Mentions of each term per document" fontFamily={FONT}>
-          <rect width={w} height={h} fill={SURFACE} />
+          <rect width={w} height={h} fill={P.surface} />
           {colLabels.map((c, j) => (
             <text
               key={c}
               transform={`translate(${labelW + j * cell + cell / 2 + 4},${headH - 6}) rotate(-45)`}
               fontSize={11}
-              fill={INK_2}
+              fill={P.ink2}
             >
               <title>{c}</title>
               {truncate(c.includes(' › ') ? c.slice(c.lastIndexOf(' › ') + 3) : c, 20)}
@@ -271,13 +331,13 @@ export function Heatmap({
           ))}
           {rowLabels.map((r, i) => (
             <g key={r + i}>
-              <text x={labelW - 8} y={headH + i * 24 + 16} fontSize={12} textAnchor="end" fill={INK}>
+              <text x={labelW - 8} y={headH + i * 24 + 16} fontSize={12} textAnchor="end" fill={P.ink}>
                 {truncate(r, 24)}
               </text>
               {colLabels.map((c, j) => {
                 const v = counts[i][j]
                 const step = v === 0 ? -1 : Math.min(ramp.length - 1, 1 + Math.round(Math.sqrt(v / Math.max(1, max)) * (ramp.length - 2)))
-                const fill = step < 0 ? '#f3f5f8' : ramp[step]
+                const fill = step < 0 ? P.zero : ramp[step]
                 return (
                   <g
                     key={c}
@@ -291,7 +351,7 @@ export function Heatmap({
                         y={headH + i * 24 + 16}
                         fontSize={11}
                         textAnchor="middle"
-                        fill={step >= 7 ? '#ffffff' : INK}
+                        fill={inkOn(fill)}
                       >
                         {fmt(v)}
                       </text>
@@ -349,13 +409,14 @@ export function WordCloud({
   )
   useEffect(() => onDropped?.(layout.dropped.length), [layout.dropped.length, onDropped])
   const wMax = Math.max(1, ...items.map((i) => i.weight))
-  // Text needs contrast on white: use the darker half of the ramp (≥ 4.5:1 from step 7).
-  const ramp = BLUE.slice(7)
+  // Text needs ≥ 4.5:1 on the surface: the palette's word colours are chosen per theme.
+  const P = usePalette()
+  const ramp = P.words
   return (
     <div ref={ref} className="st-chart">
       {width > 0 && (
         <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="group" aria-label="Word cloud of the most frequent terms" fontFamily={FONT}>
-          <rect width={width} height={height} fill={SURFACE} />
+          <rect width={width} height={height} fill={P.surface} />
           {layout.placed.map((p) => {
             const it = byKey.get(p.key)!
             const selectable = !!onToggle && it.selectKey !== null
@@ -370,7 +431,7 @@ export function WordCloud({
                 fontWeight={600}
                 textAnchor="middle"
                 dominantBaseline="central"
-                fill={it.selected ? '#c2410c' : color}
+                fill={it.selected ? P.select : color}
                 textDecoration={it.selected ? 'underline' : undefined}
                 className={`st-word${selectable ? ' is-selectable' : ''}`}
                 role={selectable ? 'checkbox' : 'img'}
@@ -403,10 +464,11 @@ export function WordCloud({
  * Colour of a similarity on the blue ramp, scaled to [0, max] (max = the largest similarity between two different
  * documents, so that typical small values still differ). 0 is a light neutral.
  */
-export function similarityFill(v: number, max = 1): { fill: string; ink: string } {
-  if (v <= 0) return { fill: '#f3f5f8', ink: INK_2 }
-  const step = Math.min(BLUE.length - 1, Math.max(0, Math.round((v / Math.max(max, 1e-9)) * (BLUE.length - 1))))
-  return { fill: BLUE[step], ink: step >= 7 ? '#ffffff' : INK }
+export function similarityFill(v: number, max = 1, P: ChartPalette = LIGHT): { fill: string; ink: string } {
+  if (v <= 0) return { fill: P.zero, ink: P.ink2 }
+  const step = Math.min(P.seq.length - 1, Math.max(0, Math.round((v / Math.max(max, 1e-9)) * (P.seq.length - 1))))
+  const fill = P.seq[step]
+  return { fill, ink: inkOn(fill) }
 }
 
 /** A similarity for display: "–" for none, "<0.01" for tiny values, else two decimals. */
@@ -441,6 +503,7 @@ export function SimilarityHeatmap({
   max: number
 }) {
   const [ref, width] = useWidth<HTMLDivElement>()
+  const P = usePalette()
   const n = labels.length
   const short = (s: string) => (s.includes(' › ') ? s.slice(s.lastIndexOf(' › ') + 3) : s)
   const labelW = compact ? 110 : 180
@@ -454,15 +517,15 @@ export function SimilarityHeatmap({
     <div ref={ref} className="st-chart st-chart-scroll">
       {width > 0 && (
         <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="group" aria-label={title} fontFamily={FONT}>
-          <rect width={w} height={h} fill={SURFACE} />
+          <rect width={w} height={h} fill={P.surface} />
           {labels.map((l, j) => (
-            <text key={`c${j}`} transform={`translate(${labelW + j * cell + cell / 2 + 4},${headH - 6}) rotate(-45)`} fontSize={fs} fill={INK_2}>
+            <text key={`c${j}`} transform={`translate(${labelW + j * cell + cell / 2 + 4},${headH - 6}) rotate(-45)`} fontSize={fs} fill={P.ink2}>
               <title>{l}</title>
               {truncate(short(l), compact ? 14 : 22)}
             </text>
           ))}
           {labels.map((l, i) => (
-            <text key={`r${i}`} x={labelW - 8} y={headH + i * cell + cell / 2 + 4} fontSize={fs} textAnchor="end" fill={INK}>
+            <text key={`r${i}`} x={labelW - 8} y={headH + i * cell + cell / 2 + 4} fontSize={fs} textAnchor="end" fill={P.ink}>
               <title>{l}</title>
               {truncate(short(l), compact ? 15 : 26)}
             </text>
@@ -470,7 +533,7 @@ export function SimilarityHeatmap({
           {values.map((row, i) =>
             row.map((v, j) => {
               const diag = i === j
-              const { fill, ink } = diag ? { fill: '#e6e9ee', ink: INK_2 } : similarityFill(v, max)
+              const { fill, ink } = diag ? { fill: P.diag, ink: P.ink2 } : similarityFill(v, max, P)
               const sel = !!selectedCell && ((selectedCell[0] === i && selectedCell[1] === j) || (selectedCell[0] === j && selectedCell[1] === i))
               return (
                 <g
@@ -496,7 +559,7 @@ export function SimilarityHeatmap({
                     height={cell - 2}
                     rx={3}
                     fill={fill}
-                    stroke={sel ? '#c2410c' : 'none'}
+                    stroke={sel ? P.select : 'none'}
                     strokeWidth={sel ? 2.5 : 0}
                   />
                   {showValues && !diag && (
@@ -516,10 +579,11 @@ export function SimilarityHeatmap({
 
 /** Colour scale legend: no shared term → the largest similarity between two different documents. */
 export function SimilarityLegend({ max }: { max: number }) {
+  const P = usePalette()
   return (
     <div className="st-legend">
       <span>none</span>
-      <span className="st-legend-bar" aria-hidden="true" style={{ background: `linear-gradient(90deg, #f3f5f8, ${BLUE.join(', ')})` }} />
+      <span className="st-legend-bar" aria-hidden="true" style={{ background: `linear-gradient(90deg, ${P.zero}, ${P.seq.join(', ')})` }} />
       <span>{max > 0 ? `${max.toFixed(2)} (most similar pair)` : '0'}</span>
       <span className="st-legend-note">The grey diagonal compares a document with itself.</span>
     </div>

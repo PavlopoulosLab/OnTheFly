@@ -25,8 +25,9 @@ export default function WelcomePanel({ config, busy }: { config: AppConfig | nul
               links to databases.
             </li>
             <li>
-              <strong>Review the entities</strong> on the right, all together or one tab per entity type: duplicates and
-              ambiguous matches are grouped.
+              <strong>Review the entities</strong> in the <em>Entities</em> tab next to the document, all together or
+              one tab per entity type: duplicates and ambiguous matches are grouped. The <em>Statistics</em> tab charts
+              their frequencies and how similar your documents are.
             </li>
             <li className="steps-flame">
               <img src={asset('flame-logo-small.png')} alt="" width={20} height={30} />

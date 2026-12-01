@@ -27,6 +27,30 @@
   --info-bg: #eef4fb;
   --flame: #e8590c;
 
+  /* Semantic tokens used by the component styles (each has a dark value below). */
+  --header-bg: #ffffff;
+  --surface-3: #f6f8fa; /* table headers */
+  --zebra: rgba(140, 149, 159, 0.06);
+  --hover: rgba(31, 111, 235, 0.07);
+  --divider: #eceef1;
+  --text-2: #3c4650;
+  --link: #1a5fb4;
+  --viewer-bg: #eef0f3;
+  --chip-bg: #e8f0fe;
+  --chip-text: #174ea6;
+  --amb: #8a4b00;
+  --amb-bg: #fff3df;
+  --amb-row: #fffaf2;
+  --flame-soft: #fff4ec;
+  --flame-border: #f0b38f;
+  --flame-text: #b33f00;
+  --select-ring: #c2410c;
+  --error-text: #8a1c13;
+  --error-border: #f5c2bd;
+  --neutral-btn-bg: #c9ced6;
+  --neutral-btn-text: #4a5361;
+  --shadow-pop: 0 6px 24px rgba(0, 0, 0, 0.18);
+
   --radius: 8px;
   --radius-sm: 5px;
   --shadow: 0 1px 2px rgb(16 24 40 / 6%), 0 1px 3px rgb(16 24 40 / 8%);
@@ -35,6 +59,58 @@
   --entities-w: 400px;
 
   color-scheme: light;
+}
+
+/* Dark theme: chosen with the header switch, or following the system (index.html sets data-theme). Document pages
+   stay white, like paper, so highlights keep their colours. */
+:root[data-theme='dark'] {
+  --text: #e6edf3;
+  --muted: #9aa5b1;
+  --border: #30363d;
+  --border-strong: #484f58;
+  --bg: #0d1117;
+  --surface: #161b22;
+  --surface-2: #1c2129;
+  --accent: #4493f8;
+  --accent-hover: #6aa8ff;
+  --accent-soft: #15233a;
+  --selected-bg: #1b2d4a;
+  --focus: #58a6ff;
+
+  --ok: #3fb950;
+  --ok-bg: #12261a;
+  --warn: #d29922;
+  --warn-bg: #2b2111;
+  --error: #f85149;
+  --error-bg: #2d1416;
+  --info-bg: #13233a;
+  --flame: #ff7b38;
+
+  --header-bg: #161b22;
+  --surface-3: #1c2129;
+  --zebra: rgba(110, 118, 129, 0.08);
+  --hover: rgba(68, 147, 248, 0.1);
+  --divider: #21262d;
+  --text-2: #c9d1d9;
+  --link: #79b8ff;
+  --viewer-bg: #0d1117;
+  --chip-bg: #15233a;
+  --chip-text: #9ecbff;
+  --amb: #e3a54b;
+  --amb-bg: #2e2312;
+  --amb-row: #221c12;
+  --flame-soft: #2b1a10;
+  --flame-border: #7a3b16;
+  --flame-text: #ff9a5c;
+  --select-ring: #f0883e;
+  --error-text: #ffa198;
+  --error-border: #6e2a2a;
+  --neutral-btn-bg: #30363d;
+  --neutral-btn-text: #9aa5b1;
+  --shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 1px 3px rgb(0 0 0 / 50%);
+  --shadow-pop: 0 6px 24px rgba(0, 0, 0, 0.55);
+
+  color-scheme: dark;
 }
 
 *,
@@ -115,7 +191,7 @@ main:focus {
   gap: 24px;
   height: var(--header-h);
   padding: 0 20px;
-  background: #ffffff; /* the logo is designed for a white background */
+  background: var(--header-bg); /* the logo has a light and a dark version */
   border-bottom: 1px solid var(--border);
 }
 
@@ -893,7 +969,7 @@ button.doc-name:hover {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background: var(--surface);
-  box-shadow: 0 8px 24px rgb(16 24 40 / 14%);
+  box-shadow: var(--shadow-pop);
 }
 .listbox-option {
   display: flex;
@@ -1256,7 +1332,7 @@ button.doc-name:hover {
   padding: 24px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: #ffffff;
+  background: var(--surface);
 }
 .about-logo {
   height: 80px;
@@ -1315,10 +1391,10 @@ button.doc-name:hover {
 /* The prominent Flame section */
 .flame-feature {
   border: 2px solid var(--flame);
-  background: linear-gradient(180deg, #fff7f0 0, #ffffff 160px);
+  background: linear-gradient(180deg, var(--flame-soft) 0, var(--surface) 160px);
 }
 .flame-feature h2 {
-  color: #b33f00;
+  color: var(--flame-text);
 }
 .flame-feature-body {
   display: flex;
@@ -1539,4 +1615,35 @@ button.doc-name:hover {
 .doc-code code {
   background: none;
   padding: 0;
+}
+
+/* Light/dark switch in the header */
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+.theme-toggle:hover {
+  background: var(--surface-2);
+}
+.theme-toggle:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.theme-toggle + .flame-link {
+  margin-left: 0;
+}
+@media (max-width: 600px) {
+  .theme-toggle-label {
+    display: none;
+  }
 }

@@ -220,7 +220,7 @@ export default function Statistics({ docs, activeDocId, activeSection, scope, on
         title={`Most frequent terms — ${tabLabel}`}
         subtitle={
           <>
-            Top {Math.min(top, ranked.length)} by {measureName}. Click a bar to select the entity (selected: ✓, darker bar).
+            Top {Math.min(top, ranked.length)} by {measureName}. Click a bar to select the entity (selected: ✓ and a different shade).
           </>
         }
         fileBase={`onthefly_${fileScope}_${tabSlug(activeTab)}_top_terms`}
@@ -303,7 +303,7 @@ export default function Statistics({ docs, activeDocId, activeSection, scope, on
       {multi && matrix.targets.length > 1 && matrix.rows.length > 0 && (
         <ChartCard
           title={`Terms shared by documents — ${tabLabel}`}
-          subtitle={`The ${matrix.rows.length} most mentioned terms that occur in two or more documents/sheets, with their mentions in each; darker = more mentions.`}
+          subtitle={`The ${matrix.rows.length} most mentioned terms that occur in two or more documents/sheets, with their mentions in each; the stronger the blue, the more mentions.`}
           fileBase={`onthefly_all_documents_${tabSlug(activeTab)}_terms_by_document`}
           csv={() => statsCsv(['Name', ...matrix.targets], matrix.rows.map((r, i) => [r.name, ...matrix.counts[i]]))}
           table={

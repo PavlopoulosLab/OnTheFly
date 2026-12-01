@@ -60,7 +60,7 @@
   margin: 0;
   padding: 0.5rem 0.75rem;
   border-left: 3px solid var(--fl-flame);
-  background: #fff4ec;
+  background: var(--flame-soft, #fff4ec);
 }
 
 .fl-warn {
@@ -220,8 +220,8 @@
 }
 
 .fl-send:disabled {
-  background: #c9ced6;
-  color: #4a5361;
+  background: var(--neutral-btn-bg, #c9ced6);
+  color: var(--neutral-btn-text, #4a5361);
   cursor: not-allowed;
 }
 
@@ -240,15 +240,15 @@
 .fl-error {
   margin: 0;
   padding: 0.5rem 0.75rem;
-  border-left: 3px solid #c62828;
-  background: #fdecea;
-  color: #8e1c1c;
+  border-left: 3px solid var(--error, #c62828);
+  background: var(--error-bg, #fdecea);
+  color: var(--error-text, #8e1c1c);
 }
 
 .fl-result {
   padding: 0.5rem 0.75rem;
-  border-left: 3px solid #2e7d32;
-  background: #edf7ee;
+  border-left: 3px solid var(--ok, #2e7d32);
+  background: var(--ok-bg, #edf7ee);
 }
 
 .fl-result p {

@@ -37,6 +37,7 @@ import {
   type AnnotationSettings,
 } from './components/docState'
 import { useHashRoute } from './components/route'
+import { ThemeContext, useThemeState } from './theme'
 import About from './pages/About'
 import Help from './pages/Help'
 import { sectionsOf } from './sections'
@@ -76,6 +77,7 @@ type QueuedUpload = {
 
 export default function App() {
   const route = useHashRoute()
+  const { pref: themePref, theme, setPref: setThemePref } = useThemeState()
 
   // --- server configuration ------------------------------------------------
   const [config, setConfig] = useState<AppConfig | null>(null)
@@ -483,6 +485,7 @@ export default function App() {
   )
 
   return (
+    <ThemeContext.Provider value={theme}>
     <div className="app">
       <a
         className="skip-link"
@@ -494,7 +497,7 @@ export default function App() {
       >
         Skip to content
       </a>
-      <Header route={route} flameUrl={flameUrl} />
+      <Header route={route} flameUrl={flameUrl} theme={theme} themePref={themePref} onThemePref={setThemePref} />
 
       <main id="main" tabIndex={-1}>
         {configError && (
@@ -675,5 +678,6 @@ export default function App() {
 
       {route !== 'annotate' && <Footer version={config?.version} />}
     </div>
+    </ThemeContext.Provider>
   )
 }

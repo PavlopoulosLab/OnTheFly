@@ -7,7 +7,20 @@
       name="description"
       content="OnTheFly: find genes, proteins, chemicals, diseases and other biological entities in your documents, and send the genes to Flame 3.0 for functional enrichment."
     />
-    <meta name="theme-color" content="#ffffff" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#161b22" media="(prefers-color-scheme: dark)" />
+    <script>
+      // Apply the saved light/dark theme (or the system's) before the page is drawn, to avoid a flash (see src/theme.ts).
+      ;(function () {
+        var pref = null
+        try {
+          pref = localStorage.getItem('onthefly-theme')
+        } catch (e) {}
+        var dark = pref === 'dark' || (pref !== 'light' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches)
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+        document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
+      })()
+    </script>
     <title>OnTheFly · biomedical text mining</title>
   </head>
   <body>

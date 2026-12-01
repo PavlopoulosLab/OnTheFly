@@ -1,10 +1,10 @@
 /* Document viewer: pdf.js pages, text layer highlights and hover popups. */
 
 .otf-viewer {
-  --otf-border: #d6dae0;
-  --otf-muted: #5f6b7a;
-  --otf-bg: #eef0f3;
-  --otf-focus: #1a73e8;
+  --otf-border: var(--border, #d6dae0);
+  --otf-muted: var(--muted, #5f6b7a);
+  --otf-bg: var(--viewer-bg, #eef0f3);
+  --otf-focus: var(--focus, #1a73e8);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -25,7 +25,7 @@
   gap: 6px;
   padding: 6px 10px;
   border-bottom: 1px solid var(--otf-border);
-  background: #fff;
+  background: var(--surface, #fff);
   font-size: 13px;
 }
 .otf-toolbar-name {
@@ -43,8 +43,8 @@
   min-width: 0;
   padding: 2px 8px;
   border-radius: 999px;
-  background: #e8f0fe;
-  color: #174ea6;
+  background: var(--chip-bg, #e8f0fe);
+  color: var(--chip-text, #174ea6);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -58,13 +58,13 @@
   padding: 0 8px;
   border: 1px solid var(--otf-border);
   border-radius: 4px;
-  background: #fff;
+  background: var(--surface, #fff);
   color: inherit;
   font: inherit;
   cursor: pointer;
 }
 .otf-toolbar button:hover:not(:disabled) {
-  background: #f3f5f8;
+  background: var(--surface-2, #f3f5f8);
 }
 .otf-toolbar button:disabled {
   opacity: 0.5;
@@ -81,9 +81,9 @@
   font-size: 13px;
 }
 .otf-banner-error {
-  background: #fdecea;
-  color: #8a1c13;
-  border-bottom: 1px solid #f5c2bd;
+  background: var(--error-bg, #fdecea);
+  color: var(--error-text, #8a1c13);
+  border-bottom: 1px solid var(--error-border, #f5c2bd);
 }
 .otf-status {
   display: flex;
@@ -95,7 +95,7 @@
   font-size: 14px;
 }
 .otf-status-error {
-  color: #8a1c13;
+  color: var(--error-text, #8a1c13);
 }
 .otf-spinner {
   width: 16px;
@@ -319,16 +319,16 @@
   overflow: auto;
   box-sizing: border-box;
   padding: 10px 12px;
-  border: 1px solid #c9ced6;
+  border: 1px solid var(--border-strong, #c9ced6);
   border-radius: 8px;
-  background: #fff;
-  color: #1f2328;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+  background: var(--surface, #fff);
+  color: var(--text, #1f2328);
+  box-shadow: var(--shadow-pop, 0 6px 24px rgba(0, 0, 0, 0.18));
   font: 13px/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   text-align: left;
 }
 .otf-popup-pinned {
-  border-color: #1a73e8;
+  border-color: var(--focus, #1a73e8);
 }
 .otf-popup-head {
   display: flex;
@@ -349,25 +349,25 @@
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: #5f6b7a;
+  color: var(--muted, #5f6b7a);
   font-size: 18px;
   line-height: 1;
   cursor: pointer;
 }
 .otf-popup-close:hover {
-  background: #eef0f3;
+  background: var(--surface-2, #eef0f3);
 }
 .otf-popup-ambiguous {
   margin-top: 6px;
   padding: 3px 8px;
   border-radius: 4px;
-  background: #fff4e5;
-  color: #7a4a00;
+  background: var(--amb-bg, #fff4e5);
+  color: var(--amb, #7a4a00);
   font-size: 12px;
 }
 .otf-popup-empty {
   margin-top: 6px;
-  color: #5f6b7a;
+  color: var(--muted, #5f6b7a);
 }
 .otf-popup-list {
   list-style: none;
@@ -376,7 +376,7 @@
 }
 .otf-popup-item {
   padding: 8px 0;
-  border-bottom: 1px solid #eceef1;
+  border-bottom: 1px solid var(--divider, #eceef1);
 }
 .otf-popup-item:last-child {
   border-bottom: 0;
@@ -385,7 +385,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  color: #5f6b7a;
+  color: var(--muted, #5f6b7a);
   font-size: 12px;
 }
 .otf-dot {
@@ -402,11 +402,11 @@
 }
 .otf-popup-desc {
   margin-top: 2px;
-  color: #3c4650;
+  color: var(--text-2, #3c4650);
 }
 .otf-popup-id code {
   font-size: 12px;
-  color: #3c4650;
+  color: var(--text-2, #3c4650);
 }
 .otf-popup-links {
   display: flex;
@@ -415,7 +415,7 @@
   margin-top: 4px;
 }
 .otf-popup-links a {
-  color: #1a5fb4;
+  color: var(--link, #1a5fb4);
 }
 .otf-popup-select {
   display: inline-flex;
@@ -427,8 +427,8 @@
 .otf-popup-foot {
   margin-top: 4px;
   padding-top: 6px;
-  border-top: 1px solid #eceef1;
-  color: #5f6b7a;
+  border-top: 1px solid var(--divider, #eceef1);
+  color: var(--muted, #5f6b7a);
   font-size: 12px;
 }
 
