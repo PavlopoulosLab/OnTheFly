@@ -1,17 +1,17 @@
 // Test fixtures shared by the tables and Flame tests (not imported by the app).
 
-import type { EntityRef, LoadedDocument, Match } from '../types'
+import type { DocumentSection, EntityRef, LoadedDocument, Match } from '../types'
 
 /**
  * Builds an annotated document. Each page is plain text; every occurrence of each `terms` surface becomes a match
- * with the given key (case-sensitive, whole words only).
+ * with the given key (case-sensitive, whole words only). `sections` makes it a spreadsheet with those worksheets.
  */
 export function makeDoc(
   id: string,
   pages: string[],
   terms: Record<string, string>,
   entities: Record<string, EntityRef[]>,
-  opts: { name?: string; taxid?: number } = {},
+  opts: { name?: string; taxid?: number; sections?: DocumentSection[] } = {},
 ): LoadedDocument {
   const annotationPages = pages.map((text) => {
     const matches: Match[] = []
@@ -22,7 +22,15 @@ export function makeDoc(
     return { matches: matches.sort((a, b) => a.start - b.start) }
   })
   return {
-    info: { id, name: opts.name ?? `${id}.pdf`, pdfUrl: `/api/documents/${id}/pdf`, sizeBytes: 1000, sourceFormat: 'pdf', warnings: [] },
+    info: {
+      id,
+      name: opts.name ?? `${id}.pdf`,
+      pdfUrl: `/api/documents/${id}/pdf`,
+      sizeBytes: 1000,
+      sourceFormat: opts.sections ? 'table' : 'pdf',
+      warnings: [],
+      ...(opts.sections ? { sections: opts.sections } : {}),
+    },
     status: 'annotated',
     pageTexts: pages,
     annotation: { pages: annotationPages, entities, warnings: [] },

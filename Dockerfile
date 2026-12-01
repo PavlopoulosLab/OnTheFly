@@ -1,9 +1,19 @@
 # OnTheFly 3.0: one image with the web app (built by Node) and the FastAPI server.
 #
-#   docker build -t onthefly:3.0 .
-#   docker run -d -p 8080:8080 -v onthefly-data:/data onthefly:3.0
+#   docker build -t onthefly:3.0.0 .
+#   docker run -d -p 8080:8080 -v onthefly-data:/data \
+#     --cap-drop ALL --security-opt no-new-privileges --init onthefly:3.0.0
 #
 # or simply: docker compose up -d   (then open http://localhost:8080)
+#
+# The container needs no extra privileges: it runs as an unprivileged user on port 8080, with every
+# Linux capability dropped (see docker-compose.yml).
+#
+# Network: the server itself must reach the JensenLab tagger, STRING and Flame (TAGGER_URL, STRING_URL,
+# FLAME_URL), but the document converters (LibreOffice, OCRmyPDF/Tesseract, Ghostscript) never need the
+# network. As both run in this one container, they cannot be cut off from the network separately; on a
+# public server, restrict the container's outbound traffic (host firewall / egress proxy) to those three
+# hosts, so a malicious document cannot make a converter call out anywhere else.
 
 # ---------------------------------------------------------------------------
 # Stage 1: build the React front end (output: /src/frontend/dist)
@@ -32,7 +42,8 @@ LABEL org.opencontainers.image.title="OnTheFly" \
       org.opencontainers.image.licenses="GPL-3.0-only"
 
 # Optional converters (the server reports which ones it finds in /api/config):
-#   LibreOffice  .doc .docx .odt .rtf .xls .xlsx .ods -> PDF
+#   LibreOffice  .doc .docx .odt .rtf -> PDF (Writer only: spreadsheets .xls .xlsx .ods are read in
+#                Python with python-calamine and need no LibreOffice)
 #   OCRmyPDF     images and scanned PDFs -> searchable PDF (Tesseract + English data;
 #                pngquant and unpaper are optional OCRmyPDF helpers)
 #   Ghostscript  .ps .eps -> PDF (also required by OCRmyPDF)
@@ -40,7 +51,6 @@ LABEL org.opencontainers.image.title="OnTheFly" \
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
         libreoffice-writer \
-        libreoffice-calc \
         ghostscript \
         ocrmypdf \
         tesseract-ocr \
@@ -74,6 +84,8 @@ RUN uv sync --frozen --no-dev
 
 COPY --from=frontend /src/frontend/dist /app/frontend/dist
 COPY LICENSE /app/LICENSE
+# The 13 bundled example files, offered in the app (Examples menu, Help page, /api/examples).
+COPY examples/ /app/examples/
 
 # Unprivileged user. It needs a writable home: LibreOffice keeps its profile there.
 # /data holds uploaded and converted documents (mounted as a volume by docker-compose.yml).
@@ -85,6 +97,7 @@ ENV PATH="/app/backend/.venv/bin:${PATH}" \
     HOME=/home/onthefly \
     ONTHEFLY_STATIC_DIR=/app/frontend/dist \
     ONTHEFLY_STORAGE_DIR=/data \
+    ONTHEFLY_EXAMPLES_DIR=/app/examples \
     FORWARDED_ALLOW_IPS="*"
 
 USER onthefly

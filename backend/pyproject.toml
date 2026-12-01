@@ -9,7 +9,8 @@ dependencies = [
   "python-multipart==0.0.19",
   "httpx==0.28.1",
   "fpdf2==2.8.2",
-  "pypdf==5.1.0",
+  "pypdf>=7.2,<8",
+  "python-calamine==0.3.1",
 ]
 
 [dependency-groups]
@@ -23,7 +24,7 @@ build-backend = "setuptools.build_meta"
 include = ["onthefly*"]
 
 [tool.setuptools.package-data]
-onthefly = ["data/*.json", "fonts/*.ttf"]
+onthefly = ["data/*.json", "fonts/*.ttf", "fonts/LICENSE"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

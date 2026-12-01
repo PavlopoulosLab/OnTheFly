@@ -1,4 +1,4 @@
-# Only frontend/ and backend/ are needed to build the image.
+# The image needs frontend/, backend/, examples/ (bundled example files) and LICENSE.
 
 # Version control, editors, OS files
 .git
@@ -25,21 +25,11 @@ backend/.venv
 **/*.egg-info
 **/.mypy_cache
 **/.ruff_cache
+**/*.tsbuildinfo
 backend/tests
 
-# Documentation and example data (not used at run time)
+# Documentation and material not used at run time
 docs
 *.md
-examples
-Supplementary_Material
-
-# OnTheFly 2.0 (R/Shiny) files
-*.R
-*.Rproj
-.Rproj.user
-.Rhistory
-.RData
-install_dependencies.sh
-organisms_with_kegg.csv
 ChangeLog.txt
-www
+Supplementary_Material

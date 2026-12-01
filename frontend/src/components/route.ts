@@ -16,6 +16,20 @@ export function parseHash(hash: string): Route {
 
 export const hrefOf = (route: Route) => `#/${route}`
 
+/**
+ * URL to switch to when the app is opened at a plain path such as /help or /about (instead of #/help),
+ * e.g. from an old bookmark or a link typed by hand; null when nothing needs to change. `base` is the
+ * path the app is served under (import.meta.env.BASE_URL). The query string is kept.
+ */
+export function pathRedirect(pathname: string, search: string, hash: string, base = '/'): string | null {
+  if (hash && hash !== '#' && hash !== '#/') return null
+  const root = base.endsWith('/') ? base : `${base}/`
+  if (!pathname.startsWith(root)) return null
+  const name = pathname.slice(root.length).replace(/\/+$/, '').toLowerCase()
+  if (name !== 'help' && name !== 'about' && name !== 'annotate') return null
+  return `${root}${search}${hrefOf(name)}`
+}
+
 /** Current route, kept in sync with location.hash. */
 export function useHashRoute(): Route {
   const [route, setRoute] = useState<Route>(() => parseHash(window.location.hash))

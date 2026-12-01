@@ -4,7 +4,7 @@ import type { CategoryKey } from '../types'
 import { refKey } from '../types'
 import { groupEntities } from './grouping'
 import { buildRows, filterRows, rowsToCsv, selectAllKeys, sortRows } from './rows'
-import { ASPIRIN, MT_CO2, PTGS2, TP53, makeDoc } from './testDocs'
+import { ASPIRIN, CANCER, MT_CO2, PTGS2, TP53, makeDoc } from './testDocs'
 
 const ALL: ReadonlySet<CategoryKey> = new Set(DEFAULT_CATEGORIES)
 const proteinInfo = { [TP53.id]: { id: TP53.id, name: 'TP53', annotation: 'Cellular tumor antigen p53' } }
@@ -57,5 +57,28 @@ describe('rows', () => {
     expect(lines[1]).toBe('TP53,Gene / protein,ENSP00000269305,9606,Cellular tumor antigen p53,p53 x3,3,"paper, ""draft"".pdf (3)",no')
     expect(lines).toHaveLength(1 + 5) // TP53, aspirin, two COX-2 candidates, PTGS2
     expect(lines.filter((l) => l.includes('yes (2 candidates)'))).toHaveLength(2)
+  })
+
+  it('returns distinct keys from Select all even when a candidate is also an unambiguous row', () => {
+    const keys = selectAllKeys(rowsOf(), ALL, true)
+    expect(keys.filter((k) => k === refKey(PTGS2))).toHaveLength(1)
+  })
+
+  it('counts mentions per document and per worksheet, named "file › sheet"', () => {
+    const sheets = [
+      { name: 'Sheet1', firstPage: 0, lastPage: 0 },
+      { name: 'Sheet2', firstPage: 1, lastPage: 2 },
+    ]
+    const book = makeDoc('x', ['TP53', 'TP53 cancer', 'TP53'], { TP53: 'p', cancer: 'd' }, { p: [TP53], d: [CANCER] }, { name: 'book.xlsx', sections: sheets })
+    const pdf = makeDoc('y', ['TP53'], { TP53: 'p' }, { p: [TP53] }, { name: 'paper.pdf' })
+    const rows = buildRows(groupEntities([book, pdf]), [book, pdf], proteinInfo)
+    const tp53 = rows.find((r) => r.group.id === refKey(TP53))!
+    expect(tp53.docCounts).toEqual([
+      { docId: 'x', section: sheets[0], name: 'book.xlsx › Sheet1', count: 1 },
+      { docId: 'x', section: sheets[1], name: 'book.xlsx › Sheet2', count: 2 },
+      { docId: 'y', section: null, name: 'paper.pdf', count: 1 },
+    ])
+    const csv = rowsToCsv(rows, { includeDocuments: true, proteinInfo, shown: ALL })
+    expect(csv).toContain('book.xlsx › Sheet1 (1); book.xlsx › Sheet2 (2); paper.pdf (1)')
   })
 })

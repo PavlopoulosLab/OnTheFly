@@ -1,0 +1,420 @@
+"""OnTheFly 3.0 REST API (docs/ARCHITECTURE.md) and, when built, the web app.
+
+Run: cd backend && uv run uvicorn onthefly.main:app --port 8080
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import logging
+import shutil
+import time
+from pathlib import Path
+from typing import Annotated, Literal
+from urllib.parse import quote, urlsplit
+
+import anyio
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, Field, StringConstraints, ValidationError
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from .config import ACCEPTED_EXTENSIONS, EXTENSION_FORMATS, VERSION, Settings, load_organisms, organisms_by_taxid
+from .convert import ConversionError, convert
+from .examples import example_path, list_examples, media_type
+from .flame import FlameError, build_payload, send_to_flame
+from .resolve import StringResolver
+from .storage import UPLOAD_PART_NAME, DocumentStore, UploadError, clean_display_name, file_extension, receive_upload
+from .tagger import TaggerClient, TaggerError
+
+log = logging.getLogger("onthefly")
+
+CategoryKey = Literal[
+    "protein", "chemical", "organism", "go_bp", "go_cc", "go_mf", "tissue", "disease",
+    "environment", "apo", "fypo", "mpheno", "nbo", "mammalian_phenotype",
+]  # fmt: skip
+
+MAX_PAGES = 5_000
+MAX_ANNOTATE_CHARS = 20_000_000
+# The web app asks for 500 names at a time.
+MAX_RESOLVE_IDS = 2_000
+CONCURRENT_CONVERSIONS = 3
+
+# JSON bodies larger than this are refused (413) before they are read into memory and parsed.
+BODY_LIMITS = {
+    "/api/annotate": (64 * 1024 * 1024, "The document is too long to annotate."),
+    "/api/resolve": (512 * 1024, f"Too many identifiers in one request (at most {MAX_RESOLVE_IDS:,})."),
+    "/api/flame": (8 * 1024 * 1024, "The gene lists are too large to send to Flame."),
+}
+
+STORAGE_FULL = (
+    "The server has no room for new documents right now (its storage is full). Please try again later."
+)
+
+
+# ---------------------------------------------------------------------------------------------------
+# Request bodies (frontend/src/types.ts)
+# ---------------------------------------------------------------------------------------------------
+
+
+class AnnotateBody(BaseModel):
+    taxid: int = Field(gt=0)
+    categories: list[CategoryKey]
+    pages: list[str] = Field(max_length=MAX_PAGES)
+
+
+class TextDocumentBody(BaseModel):
+    name: str | None = None
+    text: str
+
+
+class ResolveBody(BaseModel):
+    taxid: int = Field(gt=0)
+    # Malformed ids are skipped by the resolver (best effort); the length cap keeps the body small.
+    ids: list[Annotated[str, StringConstraints(max_length=200)]] = Field(max_length=MAX_RESOLVE_IDS)
+
+
+class FlameListBody(BaseModel):
+    name: str = ""
+    genes: list[str]
+
+
+class FlameBody(BaseModel):
+    organism: int
+    lists: list[FlameListBody] = Field(max_length=100)
+
+
+class BodyLimitMiddleware:
+    """Refuse JSON bodies above BODY_LIMITS (413) before FastAPI reads and parses them.
+
+    The declared Content-Length is checked first; otherwise (chunked uploads) the body is read up to the
+    limit and then handed on unchanged.
+    """
+
+    def __init__(self, app: ASGIApp, limits: dict[str, tuple[int, str]]):
+        self.app = app
+        self.limits = limits
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        rule = self.limits.get(scope.get("path", "")) if scope["type"] == "http" else None
+        if rule is None or scope.get("method") != "POST":
+            await self.app(scope, receive, send)
+            return
+        limit, message = rule
+        declared = dict(scope.get("headers") or []).get(b"content-length", b"")
+        if declared.isdigit() and int(declared) > limit:
+            await JSONResponse(status_code=413, content={"detail": message})(scope, receive, send)
+            return
+        body = bytearray()
+        while True:
+            event = await receive()
+            if event["type"] == "http.disconnect":
+                return
+            body += event.get("body", b"")
+            if len(body) > limit:
+                await JSONResponse(status_code=413, content={"detail": message})(scope, receive, send)
+                return
+            if not event.get("more_body", False):
+                break
+        replayed = False
+
+        async def replay() -> Message:
+            nonlocal replayed
+            if not replayed:
+                replayed = True
+                return {"type": "http.request", "body": bytes(body), "more_body": False}
+            return await receive()
+
+        await self.app(scope, replay, send)
+
+
+def _validation_message(errors: list[dict]) -> str:
+    parts = []
+    for err in errors[:5]:
+        where = ".".join(str(p) for p in err.get("loc", ()) if p != "body")
+        parts.append(f"{where}: {err.get('msg', 'invalid value')}" if where else err.get("msg", "invalid value"))
+    return "Invalid request: " + "; ".join(parts)
+
+
+# ---------------------------------------------------------------------------------------------------
+# App
+# ---------------------------------------------------------------------------------------------------
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or Settings.from_env()
+    store = DocumentStore(settings.storage_dir)
+    tagger = TaggerClient(settings.tagger_url)
+    resolver = StringResolver(settings.string_url)
+    conversion_slots = anyio.CapacityLimiter(CONCURRENT_CONVERSIONS)
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        store.ensure_root()
+        await anyio.to_thread.run_sync(store.cleanup, settings.retention_hours)
+
+        async def periodic_cleanup() -> None:
+            interval = max(600, min(3600, settings.retention_hours * 900))
+            while True:
+                await asyncio.sleep(interval)
+                try:
+                    await anyio.to_thread.run_sync(store.cleanup, settings.retention_hours)
+                except Exception:  # keep the loop alive
+                    log.exception("retention cleanup failed")
+
+        task = asyncio.create_task(periodic_cleanup())
+        try:
+            yield
+        finally:
+            task.cancel()
+
+    app = FastAPI(title="OnTheFly", version=VERSION, lifespan=lifespan, docs_url="/api/docs", redoc_url=None,
+                  openapi_url="/api/openapi.json")
+    app.state.settings = settings
+    app.state.store = store
+    app.state.tagger = tagger
+    app.state.resolver = resolver
+    app.add_middleware(BodyLimitMiddleware, limits=BODY_LIMITS)
+    flame_hosts = {urlsplit(u).hostname or "" for u in (settings.flame_url, settings.flame_public_url) if u}
+
+    @app.exception_handler(RequestValidationError)
+    async def on_validation_error(_request: Request, exc: RequestValidationError) -> JSONResponse:
+        return JSONResponse(status_code=422, content={"detail": _validation_message(exc.errors())})
+
+    @app.exception_handler(Exception)
+    async def on_unexpected_error(_request: Request, exc: Exception) -> JSONResponse:
+        log.exception("unexpected error: %s", exc)
+        return JSONResponse(status_code=500, content={"detail": "Internal server error. Please try again."})
+
+    # ---- configuration -------------------------------------------------------------------------
+
+    @app.get("/api/health")
+    async def health() -> dict:
+        return {"status": "ok"}
+
+    @app.get("/api/config")
+    async def get_config() -> dict:
+        conv = settings.converters
+        return {
+            "maxFileMB": settings.max_file_mb,
+            "maxFiles": settings.max_files,
+            "acceptedExtensions": ACCEPTED_EXTENSIONS,
+            "converters": {"libreoffice": conv.libreoffice, "ocr": conv.ocr, "ghostscript": conv.ghostscript},
+            "flameUrl": settings.flame_url,
+            "taggerUrl": settings.tagger_url,
+            "version": VERSION,
+            "retentionHours": settings.retention_hours,
+        }
+
+    @app.get("/api/organisms")
+    async def get_organisms() -> list[dict]:
+        return load_organisms()
+
+    # ---- documents -----------------------------------------------------------------------------
+
+    async def ensure_space(incoming: int = 0) -> None:
+        """507 when the storage quota (ONTHEFLY_MAX_STORAGE_MB) has no room for `incoming` more bytes."""
+        used = await anyio.to_thread.run_sync(store.usage_bytes)
+        if used + incoming > settings.max_storage_bytes:
+            log.warning("storage quota reached: %d of %d bytes used", used, settings.max_storage_bytes)
+            raise HTTPException(507, STORAGE_FULL)
+
+    async def convert_and_register(doc_id: str, doc_dir: Path, src: Path, ext: str, name: str, size: int) -> dict:
+        """Convert a stored original to PDF and write its metadata; removes the document on failure."""
+        try:
+            async with conversion_slots:
+                result = await anyio.to_thread.run_sync(
+                    convert, src, ext, doc_dir, settings.converters, settings.convert_timeout_s, settings.max_pdf_bytes
+                )
+        except ConversionError as exc:
+            store.delete(doc_id)
+            raise HTTPException(exc.status, exc.message) from None
+        except Exception:
+            store.delete(doc_id)
+            log.exception("conversion of a %s file failed", ext)
+            raise HTTPException(422, "The file could not be converted. It may be damaged.") from None
+        info = {
+            "id": doc_id,
+            "name": name,
+            "pdfUrl": f"/api/documents/{doc_id}/pdf",
+            "sizeBytes": size,
+            "sourceFormat": result.source_format,
+            "warnings": result.warnings,
+        }
+        if result.sections:
+            info["sections"] = result.sections
+        store.forget_usage()
+        try:
+            await ensure_space()
+        except HTTPException:
+            store.delete(doc_id)
+            raise
+        store.write_meta(doc_id, {**info, "created": time.time()})
+        return info
+
+    @app.post("/api/documents", status_code=201)
+    async def upload_document(request: Request) -> dict:
+        limit = settings.max_file_bytes
+        declared = request.headers.get("content-length")
+        if declared and declared.isdigit() and int(declared) > limit + 1024 * 1024:
+            raise HTTPException(413, f"The file is larger than the {settings.max_file_mb} MB limit.")
+        await ensure_space(int(declared) if declared and declared.isdigit() else 0)
+
+        doc_id, doc_dir = store.create()
+        part = doc_dir / UPLOAD_PART_NAME
+        try:
+            filename, size = await receive_upload(request.stream(), request.headers.get("content-type", ""), part, limit)
+        except UploadError as exc:
+            store.delete(doc_id)
+            raise HTTPException(exc.status, exc.message) from None
+        except BaseException:
+            store.delete(doc_id)
+            raise
+
+        name = clean_display_name(filename)
+        ext = file_extension(name)
+        if ext not in EXTENSION_FORMATS:
+            store.delete(doc_id)
+            accepted = ", ".join(ACCEPTED_EXTENSIONS)
+            raise HTTPException(415, f"Files of type {ext or '(no extension)'} are not supported. Accepted: {accepted}.")
+        src = doc_dir / f"original{ext}"
+        part.replace(src)
+        return await convert_and_register(doc_id, doc_dir, src, ext, name, size)
+
+    @app.post("/api/documents/text", status_code=201)
+    async def create_text_document(request: Request) -> dict:
+        limit = settings.max_file_bytes
+        # JSON escaping can make the body several times larger than the text itself.
+        body_limit = 6 * limit + 64 * 1024
+        chunks: list[bytes] = []
+        received = 0
+        async for chunk in request.stream():
+            received += len(chunk)
+            if received > body_limit:
+                raise HTTPException(413, f"The text is larger than the {settings.max_file_mb} MB limit.")
+            chunks.append(chunk)
+        try:
+            body = TextDocumentBody.model_validate(json.loads(b"".join(chunks) or b"null"))
+        except ValueError as exc:
+            errors = exc.errors() if isinstance(exc, ValidationError) else [{"msg": "the body is not valid JSON"}]
+            raise HTTPException(422, _validation_message(errors)) from None
+
+        data = body.text.encode("utf-8", errors="replace")
+        if len(data) > limit:
+            raise HTTPException(413, f"The text is larger than the {settings.max_file_mb} MB limit.")
+        if not body.text.strip():
+            raise HTTPException(422, "The text is empty.")
+        name = clean_display_name(body.name, default="Pasted text")
+        await ensure_space(len(data))
+        doc_id, doc_dir = store.create()
+        src = doc_dir / "original.txt"
+        src.write_bytes(data)
+        return await convert_and_register(doc_id, doc_dir, src, ".txt", name, len(data))
+
+    @app.get("/api/documents/{doc_id}/pdf")
+    async def get_document_pdf(doc_id: str) -> FileResponse:
+        pdf = store.pdf_path(doc_id)
+        if pdf is None:
+            raise HTTPException(404, "This document does not exist or has expired. Please upload it again.")
+        meta = store.read_meta(doc_id) or {}
+        stem = Path(meta.get("name") or "document").stem or "document"
+        disposition = f"inline; filename=\"document.pdf\"; filename*=UTF-8''{quote(stem + '.pdf')}"
+        return FileResponse(
+            pdf,
+            media_type="application/pdf",
+            headers={"Content-Disposition": disposition, "Cache-Control": "private, max-age=3600"},
+        )
+
+    @app.delete("/api/documents/{doc_id}", status_code=204)
+    async def delete_document(doc_id: str) -> Response:
+        # Idempotent: deleting an expired document is not an error.
+        await anyio.to_thread.run_sync(store.delete, doc_id)
+        return Response(status_code=204)
+
+    # ---- bundled examples ------------------------------------------------------------------------
+
+    @app.get("/api/examples")
+    async def get_examples() -> list[dict]:
+        return await anyio.to_thread.run_sync(list_examples, settings.examples_dir, settings.converters)
+
+    def find_example(file: str) -> Path:
+        path = example_path(settings.examples_dir, file)
+        if path is None:
+            raise HTTPException(404, "There is no example file with this name.")
+        return path
+
+    @app.get("/api/examples/{file}")
+    async def download_example(file: str) -> FileResponse:
+        path = find_example(file)
+        return FileResponse(
+            path,
+            media_type=media_type(file),
+            filename=file,  # Content-Disposition: attachment
+            headers={"Cache-Control": "public, max-age=3600", "X-Content-Type-Options": "nosniff"},
+        )
+
+    @app.post("/api/examples/{file}/load", status_code=201)
+    async def load_example(file: str) -> dict:
+        """Open an example as a new document, exactly as if it had been uploaded."""
+        path = find_example(file)
+        size = path.stat().st_size
+        await ensure_space(size)
+        ext = file_extension(file)
+        doc_id, doc_dir = store.create()
+        src = doc_dir / f"original{ext}"
+        try:
+            await anyio.to_thread.run_sync(shutil.copyfile, path, src)
+        except BaseException:
+            store.delete(doc_id)
+            raise
+        return await convert_and_register(doc_id, doc_dir, src, ext, file, size)
+
+    # ---- annotation, names, Flame ----------------------------------------------------------------
+
+    @app.post("/api/annotate")
+    async def annotate(body: AnnotateBody) -> dict:
+        if sum(len(p) for p in body.pages) > MAX_ANNOTATE_CHARS:
+            raise HTTPException(413, "The document is too long to annotate.")
+        try:
+            return await tagger.annotate(body.taxid, list(body.categories), body.pages)
+        except TaggerError as exc:
+            raise HTTPException(502, str(exc)) from None
+
+    @app.post("/api/resolve")
+    async def resolve(body: ResolveBody) -> dict:
+        return {"proteins": await resolver.resolve(body.taxid, body.ids)}
+
+    @app.post("/api/flame")
+    async def flame(body: FlameBody) -> dict:
+        try:
+            payload = build_payload(body.organism, [item.model_dump() for item in body.lists], organisms_by_taxid())
+            return await send_to_flame(settings.flame_url, payload, flame_hosts)
+        except FlameError as exc:
+            raise HTTPException(exc.status, exc.message) from None
+
+    # ---- web app (single-page application) -------------------------------------------------------
+
+    static_root = settings.static_dir.resolve() if settings.static_dir else None
+    if static_root is not None and (static_root / "index.html").is_file():
+
+        # HEAD too, for uptime monitors and proxies that probe the page (FileResponse omits the body).
+        @app.api_route("/{full_path:path}", methods=["GET", "HEAD"], include_in_schema=False)
+        async def web_app(full_path: str) -> Response:
+            if full_path == "api" or full_path.startswith("api/"):
+                raise HTTPException(404, "Not found.")
+            candidate = (static_root / full_path).resolve()
+            if full_path and candidate.is_relative_to(static_root) and candidate.is_file():
+                immutable = full_path.startswith("assets/")
+                cache = "public, max-age=31536000, immutable" if immutable else "no-cache"
+                return FileResponse(candidate, headers={"Cache-Control": cache})
+            if "." in full_path.rsplit("/", 1)[-1]:
+                raise HTTPException(404, "Not found.")  # a missing file, not an app route
+            return FileResponse(static_root / "index.html", headers={"Cache-Control": "no-cache"})
+
+    return app
+
+
+app = create_app()

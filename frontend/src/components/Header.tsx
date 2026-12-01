@@ -1,6 +1,6 @@
 import { hrefOf, ROUTES, type Route } from './route'
 
-export const DEFAULT_FLAME_URL = 'https://flame-enricher.org'
+export const DEFAULT_FLAME_URL = 'https://flame-enrich.org'
 
 /** Public asset URL that also works when the app is served under a sub-path. */
 export const asset = (path: string) => `${import.meta.env.BASE_URL}${path}`
@@ -29,7 +29,7 @@ export default function Header({ route, flameUrl = DEFAULT_FLAME_URL }: HeaderPr
         </ul>
       </nav>
       <a className="flame-link" href={flameUrl} target="_blank" rel="noopener noreferrer">
-        <img src={asset('flame-logo.png')} alt="" width={17} height={26} />
+        <img src={asset('flame-logo-small.png')} alt="" width={17} height={26} />
         <span>
           Flame 3.0<span className="visually-hidden"> (opens in a new tab)</span>
         </span>

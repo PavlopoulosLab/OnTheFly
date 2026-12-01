@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -13,10 +14,22 @@ import * as pdfjsLib from 'pdfjs-dist'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { TextContent } from 'pdfjs-dist/types/src/display/api'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
-import type { CategoryKey, LoadedDocument, ProteinInfo, SelectionProps } from '../types'
+import type { CategoryKey, DocumentSection, LoadedDocument, ProteinInfo, SelectionProps } from '../types'
 import EntityPopup, { type EntityPopupHandle } from './EntityPopup'
 import { MARK_SELECTOR, marksInRange, marksOfMatch } from './highlight'
+import { clampSection, isFatalPdfError, pagesOf, pageSpan, pdfErrorMessage, sheetLabel, visiblePageRange } from './pages'
 import PdfPage from './PdfPage'
+import {
+  chooseTabStop,
+  firstMarkOf,
+  moveIndex,
+  moveTabStop,
+  navigableMatches,
+  navMoveForKey,
+  targetOfMark,
+  type NavMove,
+  type NavTarget,
+} from './roving'
 import { pageTextOf } from './textmap'
 import './viewer.css'
 
@@ -28,8 +41,18 @@ export interface PdfViewerProps extends SelectionProps {
   onPageTexts: (docId: string, pages: string[]) => void
   proteinInfo: Record<string, ProteinInfo> // keyed by tagger protein id, e.g. ENSP00000269305
   visibleCategories: ReadonlySet<CategoryKey>
-  /** Scroll to and briefly flash this mention when it changes (nonce changes on every request). */
+  /**
+   * Scroll to and briefly flash this mention when it changes (nonce changes on every request). `page` is a
+   * 0-based index into pageTexts. A page outside `section` is shown once the App switches to its sheet.
+   */
   focus?: { page: number; start: number; end: number; nonce: number }
+  /**
+   * Worksheet to show: only its pages (firstPage..lastPage) are rendered, with the document's own page
+   * numbers. Null shows the whole document. Page texts are always extracted for every page.
+   */
+  section: DocumentSection | null
+  /** pdf.js cannot load or render the document (e.g. deleted on the server, password, invalid PDF). */
+  onLoadError: (docId: string, message: string) => void
 }
 
 const MIN_SCALE = 0.25
@@ -44,6 +67,11 @@ const HOVER_CLOSE_MS = 300
 const FLASH_MS = 1600
 /** Distance (px) beyond the visible area after which an open popup closes on scroll. */
 const SCROLL_CLOSE_PX = 120
+/**
+ * A page rendered on request (focus or keyboard navigation) stays forced this long after the request is
+ * done, so the IntersectionObserver has reported it as visible before it would otherwise be released.
+ */
+const FORCED_RELEASE_MS = 1000
 
 /** Documents whose page texts were already reported (onPageTexts is called once per document id). */
 const reportedDocs = new Set<string>()
@@ -76,7 +104,7 @@ function markOf(target: EventTarget | null): HTMLElement | null {
  * text layer and opens a popup with database links on hover, focus or click.
  */
 export default function PdfViewer(props: PdfViewerProps) {
-  const { doc, proteinInfo, visibleCategories, selected, onSelect, focus } = props
+  const { doc, proteinInfo, visibleCategories, selected, onSelect, focus, section } = props
   const docId = doc.info.id
   const pdfUrl = doc.info.pdfUrl
   const canLoad = doc.status !== 'uploading' && !!pdfUrl
@@ -101,10 +129,18 @@ export default function PdfViewer(props: PdfViewerProps) {
   const closeTimer = useRef<number>()
   const focusPopupNext = useRef(false)
   const pendingFocus = useRef<{ page: number; start: number; end: number; scrolled: boolean } | null>(null)
+  /** Keyboard navigation waiting for its page's text layer: target, direction, focused element at request time. */
+  const pendingNav = useRef<{ target: NavTarget; step: 1 | -1; from: Element | null } | null>(null)
+  const releaseTimers = useRef(new Set<number>())
+  /** Roving tabindex: the match last focused and the mark that is currently the Tab stop. */
+  const currentMatch = useRef<string | null>(null)
+  const tabStop = useRef<HTMLElement | null>(null)
+  const renderErrorReported = useRef(false)
+  const hintId = useId()
 
   // Latest values for callbacks that must not change identity.
-  const latest = useRef({ onPageTexts: props.onPageTexts, hasTexts: !!doc.pageTexts })
-  latest.current = { onPageTexts: props.onPageTexts, hasTexts: !!doc.pageTexts }
+  const latest = useRef({ docId, onPageTexts: props.onPageTexts, onLoadError: props.onLoadError, hasTexts: !!doc.pageTexts })
+  latest.current = { docId, onPageTexts: props.onPageTexts, onLoadError: props.onLoadError, hasTexts: !!doc.pageTexts }
 
   const scale = zoom === 'fit' ? fitScale : zoom
 
@@ -115,6 +151,10 @@ export default function PdfViewer(props: PdfViewerProps) {
     setTexts(null)
     setPopup(null)
     setNearViewport(new Set())
+    pendingNav.current = null
+    currentMatch.current = null
+    tabStop.current = null
+    renderErrorReported.current = false
     if (!canLoad) return
     let cancelled = false
     const task = pdfjsLib.getDocument({ url: pdfUrl, isEvalSupported: false })
@@ -150,16 +190,9 @@ export default function PdfViewer(props: PdfViewerProps) {
     })().catch((err: unknown) => {
       if (cancelled) return
       console.error('PDF loading failed', err)
-      const name = err instanceof Error ? err.name : ''
-      setLoadError(
-        name === 'InvalidPDFException'
-          ? 'The converted document is not a valid PDF.'
-          : name === 'MissingPDFException'
-            ? 'The document is no longer available on the server. Please upload it again.'
-            : name === 'PasswordException'
-              ? 'This PDF is password protected and cannot be displayed.'
-              : `The document could not be displayed${err instanceof Error && err.message ? `: ${err.message}` : '.'}`,
-      )
+      const message = pdfErrorMessage(err)
+      setLoadError(message)
+      latest.current.onLoadError(docId, message)
     })
     return () => {
       cancelled = true
@@ -167,8 +200,24 @@ export default function PdfViewer(props: PdfViewerProps) {
     }
   }, [docId, pdfUrl, canLoad])
 
+  // A page fails to render after the document loaded: report it when the whole document is affected
+  // (e.g. the file was deleted on the server while pdf.js was still fetching parts of it).
+  const onRenderError = useCallback((_index: number, err: unknown) => {
+    if (renderErrorReported.current || !isFatalPdfError(err)) return
+    renderErrorReported.current = true
+    latest.current.onLoadError(latest.current.docId, pdfErrorMessage(err))
+  }, [])
+
+  // ---------------------------------------------------------------- pages shown (sheet)
+  const numPages = loaded?.sizes.length ?? 0
+  const { first: firstShown, last: lastShown } = visiblePageRange(numPages, section)
+  const shownPages = useMemo(() => pagesOf({ first: firstShown, last: lastShown }), [firstShown, lastShown])
+
   // ---------------------------------------------------------------- fit to width
-  const maxPageWidth = useMemo(() => Math.max(1, ...(loaded?.sizes.map((s) => s.width) ?? [1])), [loaded])
+  const maxPageWidth = useMemo(
+    () => Math.max(1, ...(loaded?.sizes.slice(firstShown, lastShown + 1).map((s) => s.width) ?? [1])),
+    [loaded, firstShown, lastShown],
+  )
 
   useEffect(() => {
     const el = scrollRef.current
@@ -238,6 +287,42 @@ export default function PdfViewer(props: PdfViewerProps) {
     }
   }, [])
 
+  // ---------------------------------------------------------------- forced pages
+  const forcePage = (page: number) => setForced((prev) => (prev.has(page) ? prev : new Set(prev).add(page)))
+
+  /** Stop forcing a page shortly after its request is done (it stays rendered while near the viewport). */
+  const releaseForced = (page: number) => {
+    const timer = window.setTimeout(() => {
+      releaseTimers.current.delete(timer)
+      if (pendingFocus.current?.page === page || pendingNav.current?.target.page === page) return
+      setForced((prev) => {
+        if (!prev.has(page)) return prev
+        const next = new Set(prev)
+        next.delete(page)
+        return next
+      })
+    }, FORCED_RELEASE_MS)
+    releaseTimers.current.add(timer)
+  }
+
+  useEffect(() => {
+    const timers = releaseTimers.current
+    return () => {
+      for (const t of timers) window.clearTimeout(t)
+      timers.clear()
+    }
+  }, [])
+
+  // ---------------------------------------------------------------- roving tabindex
+  /** Make exactly one rendered, shown mark the Tab stop into the highlights. */
+  const syncTabStop = useCallback(() => {
+    const root = scrollRef.current
+    if (!root) return
+    const next = chooseTabStop(root, currentMatch.current, tabStop.current)
+    moveTabStop(tabStop.current, next)
+    tabStop.current = next
+  }, [])
+
   // ---------------------------------------------------------------- focus requests
   const flash = (marks: HTMLElement[]) => {
     for (const m of marks) {
@@ -262,17 +347,37 @@ export default function PdfViewer(props: PdfViewerProps) {
     if (!layer) return // the page renders now; we are called again from onLayer
     const marks = marksInRange(layer, f.page, f.start, f.end)
     pendingFocus.current = null
-    setForced(new Set())
+    releaseForced(f.page)
     if (marks.length) {
       marks[0].scrollIntoView({ block: 'center', inline: 'nearest' })
       flash(marks)
+      // Tab now leads to the mention the user asked for.
+      currentMatch.current = marks[0].dataset.match ?? null
+      syncTabStop()
     }
-  }, [])
+    // releaseForced only touches refs and state setters.
+  }, [syncTabStop])
+
+  // The sheet changed: drop pages that are gone, then either go to a pending focus request (its page
+  // may only now exist) or start at the top of the sheet. Declared before the focus effect so that a
+  // focus request arriving together with the sheet change wins.
+  const prevShown = useRef({ first: firstShown, last: lastShown })
+  useEffect(() => {
+    const prev = prevShown.current
+    if (prev.first === firstShown && prev.last === lastShown) return
+    prevShown.current = { first: firstShown, last: lastShown }
+    setNearViewport((old) => {
+      const next = new Set([...old].filter((i) => i >= firstShown && i <= lastShown))
+      return next.size === old.size ? old : next
+    })
+    if (pendingFocus.current) applyPendingFocus()
+    else if (scrollRef.current) scrollRef.current.scrollTop = 0
+  }, [firstShown, lastShown, applyPendingFocus])
 
   useEffect(() => {
     if (!focus) return
     pendingFocus.current = { page: focus.page, start: focus.start, end: focus.end, scrolled: false }
-    setForced(new Set([focus.page]))
+    forcePage(focus.page)
     applyPendingFocus()
     // A new request is signalled by the nonce only.
   }, [focus?.nonce])
@@ -289,9 +394,11 @@ export default function PdfViewer(props: PdfViewerProps) {
       // Highlights were rebuilt (or the page was released): an open popup may point at a removed mark.
       const p = popupRef.current
       if (p && !p.anchor.isConnected) setPopup(null)
+      syncTabStop()
       if (layer && pendingFocus.current?.page === index) applyPendingFocus()
+      if (layer && pendingNav.current?.target.page === index) keyboard.current.resolvePending(layer)
     },
-    [applyPendingFocus],
+    [applyPendingFocus, syncTabStop],
   )
 
   // ---------------------------------------------------------------- popups
@@ -392,6 +499,68 @@ export default function PdfViewer(props: PdfViewerProps) {
     }
   }, [popup])
 
+  // ---------------------------------------------------------------- keyboard navigation
+  const annotation = doc.annotation
+  const navList = useMemo(
+    () =>
+      navigableMatches(annotation?.pages, annotation?.entities, { first: firstShown, last: lastShown }, visibleCategories),
+    [annotation, firstShown, lastShown, visibleCategories],
+  )
+
+  /** Focus a mark; a popup pinned to another match gives way to the hover popup of this one. */
+  const focusMark = (mark: HTMLElement) => {
+    const cur = popupRef.current
+    if (cur?.pinned && cur.matchId !== mark.dataset.match) {
+      clearTimers()
+      popupRef.current = null
+      setPopup(null)
+    }
+    mark.focus()
+  }
+
+  /**
+   * Focus a match: directly when its mark is rendered; otherwise render its page first and finish in
+   * onLayer. Returns false when the page is rendered but the match has no mark (e.g. it overlaps another
+   * match), so the caller moves on to the next one.
+   */
+  const focusTarget = (target: NavTarget, step: 1 | -1): boolean => {
+    const root = scrollRef.current
+    if (!root) return true
+    const mark = firstMarkOf(root, target.id)
+    if (mark) {
+      focusMark(mark)
+      return true
+    }
+    if (layers.current.has(target.page) || !pageEls.current.has(target.page)) return false
+    pendingNav.current = { target, step, from: document.activeElement }
+    forcePage(target.page)
+    return true
+  }
+
+  const navigate = (current: NavTarget | null, move: NavMove) => {
+    const list = navList
+    const step = move === 'next' || move === 'first' ? 1 : -1
+    pendingNav.current = null
+    for (let i = moveIndex(list, current, move); i >= 0 && i < list.length; i += step) {
+      if (focusTarget(list[i], step)) return
+    }
+  }
+
+  // onLayer is stable; it reaches the latest navigation state through this ref.
+  const keyboard = useRef({ resolvePending: (_layer: HTMLElement) => {} })
+  keyboard.current.resolvePending = (layer: HTMLElement) => {
+    const nav = pendingNav.current
+    if (!nav) return
+    pendingNav.current = null
+    releaseForced(nav.target.page)
+    // The user moved focus elsewhere meanwhile: do not pull it back.
+    const active = document.activeElement
+    if (active !== nav.from && active !== document.body && active !== null) return
+    const mark = firstMarkOf(layer, nav.target.id)
+    if (mark) focusMark(mark)
+    else navigate(nav.target, nav.step > 0 ? 'next' : 'prev')
+  }
+
   const handlers = {
     onMouseOver: (e: MouseEvent) => {
       const mark = markOf(e.target)
@@ -420,7 +589,11 @@ export default function PdfViewer(props: PdfViewerProps) {
     },
     onFocus: (e: FocusEvent) => {
       const mark = markOf(e.target)
-      if (mark && !popupRef.current?.pinned) openFor(mark, false)
+      if (!mark) return
+      // Roving tabindex: the focused match becomes the Tab stop.
+      currentMatch.current = mark.dataset.match ?? null
+      syncTabStop()
+      if (!popupRef.current?.pinned) openFor(mark, false)
     },
     onBlur: (e: FocusEvent) => {
       if (!markOf(e.target)) return
@@ -431,20 +604,34 @@ export default function PdfViewer(props: PdfViewerProps) {
     },
     onKeyDown: (e: KeyboardEvent) => {
       const mark = markOf(e.target)
-      if (!mark || (e.key !== 'Enter' && e.key !== ' ')) return
-      e.preventDefault()
-      focusPopupNext.current = true
-      openFor(mark, true)
-      // Same match already open: the effect will not re-run, so focus now.
-      if (popupRef.current?.matchId === mark.dataset.match) {
-        focusPopupNext.current = false
-        popupHandle.current?.focus()
+      if (!mark) {
+        // On the document region itself, n / p jump into the highlights (arrow keys keep scrolling).
+        const move = e.target === e.currentTarget && (e.key === 'n' || e.key === 'p') ? navMoveForKey(e) : null
+        if (!move) return
+        e.preventDefault()
+        if (tabStop.current?.isConnected) focusMark(tabStop.current)
+        else navigate(null, move === 'next' ? 'first' : 'last')
+        return
       }
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault()
+        focusPopupNext.current = true
+        openFor(mark, true)
+        // Same match already open: the effect will not re-run, so focus now.
+        if (popupRef.current?.matchId === mark.dataset.match) {
+          focusPopupNext.current = false
+          popupHandle.current?.focus()
+        }
+        return
+      }
+      const move = navMoveForKey(e)
+      if (!move) return
+      e.preventDefault()
+      navigate(targetOfMark(mark), move)
     },
   }
 
   // ---------------------------------------------------------------- derived data
-  const annotation = doc.annotation
   const mentionCounts = useMemo(() => {
     const counts = new Map<string, number>()
     for (const p of annotation?.pages ?? []) for (const m of p.matches) counts.set(m.key, (counts.get(m.key) ?? 0) + 1)
@@ -460,7 +647,8 @@ export default function PdfViewer(props: PdfViewerProps) {
   }, [popup, texts, doc.pageTexts])
 
   const scalePct = Math.round((scale / CSS_UNITS) * 100)
-  const numPages = loaded?.sizes.length ?? 0
+  const shownSection = clampSection(numPages, section)
+  const regionLabel = section ? `Document ${doc.info.name}, sheet ${section.name}` : `Document ${doc.info.name}`
 
   return (
     <div className="otf-viewer">
@@ -468,10 +656,19 @@ export default function PdfViewer(props: PdfViewerProps) {
         <span className="otf-toolbar-name" title={doc.info.name}>
           {doc.info.name}
         </span>
-        {numPages > 0 && (
-          <span className="otf-toolbar-pages">
-            {numPages} {numPages === 1 ? 'page' : 'pages'}
+        {shownSection ? (
+          <span
+            className="otf-toolbar-sheet"
+            title={`${shownSection.name}: ${pageSpan(shownSection.firstPage, shownSection.lastPage)} of ${numPages}`}
+          >
+            {sheetLabel(shownSection)}
           </span>
+        ) : (
+          numPages > 0 && (
+            <span className="otf-toolbar-pages">
+              {numPages} {numPages === 1 ? 'page' : 'pages'}
+            </span>
+          )
         )}
         <span className="otf-toolbar-spacer" />
         <button type="button" onClick={() => zoomBy(1 / ZOOM_STEP)} disabled={!loaded || scale <= MIN_SCALE} aria-label="Zoom out" title="Zoom out">
@@ -492,7 +689,7 @@ export default function PdfViewer(props: PdfViewerProps) {
         </button>
       </div>
 
-      {doc.status === 'error' && doc.error && (
+      {doc.status === 'error' && doc.error && doc.error !== loadError && (
         <div className="otf-banner otf-banner-error" role="alert">
           {doc.error}
         </div>
@@ -501,6 +698,11 @@ export default function PdfViewer(props: PdfViewerProps) {
       <div
         ref={scrollRef}
         className="otf-scroll"
+        role="region"
+        aria-label={regionLabel}
+        aria-describedby={hintId}
+        // Focusable so keyboard users can scroll; the highlights are one further Tab stop inside.
+        tabIndex={0}
         onMouseOver={handlers.onMouseOver}
         onMouseOut={handlers.onMouseOut}
         onClick={handlers.onClick}
@@ -521,13 +723,13 @@ export default function PdfViewer(props: PdfViewerProps) {
           ) : null
         ) : (
           <div className="otf-pages">
-            {loaded.sizes.map((size, i) => (
+            {shownPages.map((i) => (
               <PdfPage
                 key={i}
                 pdf={loaded.pdf}
                 index={i}
-                width={size.width}
-                height={size.height}
+                width={loaded.sizes[i].width}
+                height={loaded.sizes[i].height}
                 scale={scale}
                 active={nearViewport.has(i) || forced.has(i)}
                 textContentOf={loaded.textContentOf}
@@ -537,11 +739,16 @@ export default function PdfViewer(props: PdfViewerProps) {
                 selected={selected}
                 pageRef={pageRef}
                 onLayer={onLayer}
+                onRenderError={onRenderError}
               />
             ))}
           </div>
         )}
       </div>
+      <p id={hintId} className="otf-sr-only">
+        Highlighted terms: Tab moves to them, the arrow keys left and right or N and P move between them, Enter
+        opens the details and Escape closes them.
+      </p>
 
       {doc.status === 'annotating' && (
         <div className="otf-annotating" role="status">

@@ -1,7 +1,16 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { EntityRef, Match } from '../types'
-import { applyHighlights, categoriesOf, clearHighlights, marksInRange, marksOfMatch, refreshMarkStates, rgba } from './highlight'
+import {
+  applyHighlights,
+  categoriesOf,
+  clearHighlights,
+  isShownIn,
+  marksInRange,
+  marksOfMatch,
+  refreshMarkStates,
+  rgba,
+} from './highlight'
 import { buildPageText, type TextContentEntry } from './textmap'
 
 /** Build a fake pdf.js text layer: one span per text item, text = item.str (as TextLayer does). */
@@ -67,12 +76,14 @@ describe('applyHighlights', () => {
     expect(marks).toEqual(['NMI', 'IFP35', 'inflammatory', 'responses', 'mice'])
   })
 
-  it('gives all pieces of one match the same data-match id, and only the first is a tab stop', () => {
+  it('gives all pieces of one match the same data-match id; no mark is a Tab stop by itself', () => {
     const { layer, divs, strs, map } = fakeLayer(items)
     applyHighlights(divs, strs, map, 2, matchesFor(map.text), entities)
     const pieces = marksOfMatch(layer, '2:2')
     expect(pieces.map((m) => m.textContent)).toEqual(['inflammatory', 'responses'])
-    expect(pieces.map((m) => m.tabIndex)).toEqual([0, -1])
+    expect(pieces.map((m) => m.dataset.first)).toEqual(['1', '0'])
+    // Roving tabindex: the viewer makes one mark the Tab stop (roving.ts).
+    expect([...layer.querySelectorAll<HTMLElement>('mark')].every((m) => m.tabIndex === -1)).toBe(true)
     expect(pieces[0].dataset.page).toBe('2')
     expect(pieces[0].dataset.key).toBe('infl')
   })
@@ -136,6 +147,7 @@ describe('refreshMarkStates', () => {
     const infl = marksOfMatch(layer, '0:2')
     expect(infl.every((m) => m.classList.contains('otf-hidden'))).toBe(true)
     expect(infl[0].tabIndex).toBe(-1)
+    expect(infl[0].getAttribute('aria-hidden')).toBe('true')
     expect(marksOfMatch(layer, '0:1')[0].classList.contains('otf-selected')).toBe(true)
     expect(marksOfMatch(layer, '0:0')[0].classList.contains('otf-selected')).toBe(false)
     // Multi-category match stays visible while one of its categories is visible.
@@ -143,8 +155,8 @@ describe('refreshMarkStates', () => {
 
     refreshMarkStates(layer, new Set(['go_bp']), new Set(), entities)
     expect(infl[0].classList.contains('otf-hidden')).toBe(false)
-    expect(infl[0].tabIndex).toBe(0)
-    expect(infl[1].tabIndex).toBe(-1)
+    expect(infl[0].getAttribute('aria-hidden')).toBeNull()
+    expect(marksOfMatch(layer, '0:3')[0].getAttribute('aria-hidden')).toBe('true')
     expect(marksOfMatch(layer, '0:3')[0].classList.contains('otf-hidden')).toBe(true)
   })
 })
@@ -168,6 +180,12 @@ describe('helpers', () => {
     expect(categoriesOf(entities.mixed)).toEqual(['protein', 'chemical'])
     expect(categoriesOf(entities.nmi)).toEqual(['protein'])
     expect(categoriesOf([{ type: -999, id: 'x' }])).toEqual([])
+  })
+
+  it('isShownIn shows a match when one of its categories is visible, or when it has none', () => {
+    expect(isShownIn(['protein', 'chemical'], new Set(['chemical']))).toBe(true)
+    expect(isShownIn(['protein'], new Set(['chemical']))).toBe(false)
+    expect(isShownIn([], new Set())).toBe(true)
   })
 
   it('rgba converts and darkens hex colours', () => {

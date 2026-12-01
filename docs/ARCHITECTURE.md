@@ -2,7 +2,7 @@
 
 OnTheFly 3.0 keeps the text-mining part of OnTheFly 2.0 and drops everything else. The R/Shiny
 application, functional enrichment (g:Profiler, aGOtool), publication enrichment and the STRING/STITCH
-network viewers are gone. Gene lists are sent to [Flame 3.0](https://flame-enricher.org), which does the
+network viewers are gone. Gene lists are sent to [Flame 3.0](https://flame-enrich.org), which does the
 functional enrichment.
 
 ```
@@ -26,7 +26,8 @@ replaces pdf2htmlEX, which is unmaintained and hard to install.
 | Input | Conversion (server) | Needs |
 |---|---|---|
 | `.pdf` | passed through; if it has no text layer and OCR is available, OCRmyPDF adds one | (OCRmyPDF optional) |
-| `.doc .docx .odt .rtf .xls .xlsx .ods` | LibreOffice `soffice --headless --convert-to pdf` | LibreOffice |
+| `.doc .docx .odt .rtf` | LibreOffice `soffice --headless --convert-to pdf` | LibreOffice |
+| `.xls .xlsx .xlsm .ods` | read with python-calamine; every visible, non-empty sheet rendered as a table (fpdf2), each sheet starting on a new page; `DocumentInfo.sections` gives each sheet's page range | nothing |
 | `.txt .tsv .csv .xml` | rendered to PDF in pure Python (fpdf2, bundled DejaVu fonts; CSV/TSV as a table) | nothing |
 | `.bmp .png .jpg .jpeg .tif .tiff` | OCRmyPDF (Tesseract) → searchable PDF | OCRmyPDF, Tesseract |
 | `.ps .eps` | Ghostscript `ps2pdf`; OCR if the result has no text | Ghostscript |
@@ -82,14 +83,28 @@ Tagger type codes → categories (`frontend/src/categories.ts` is the single sou
   selected by "Select all" unless the user opts in.
 - Selection is per identifier (`type:id`), shared by the tables and the document popups.
 
+The entity panel shows an **All** tab with every term and one tab per category group (Genes/proteins,
+Chemicals, Organisms, Gene Ontology, Tissues, Diseases & phenotypes, Environments) that has matches, each
+with its count. Every tab is the same sortable, grouped table; Select all / none and CSV download act on
+the visible rows of the current tab. Scope: current document, current sheet, or all documents.
+
+## Documents, sheets and tabs
+
+Every uploaded file, pasted text or example is its own document tab. A spreadsheet's worksheets are
+sheet tabs inside its document tab (from `DocumentInfo.sections`); the viewer shows the pages of the
+active sheet. Mentions know their page, so they map to a sheet.
+
 ## Sending to Flame
 
 Only gene/protein identifiers can be sent. The server posts to Flame's v2-compatible endpoint
 `POST {FLAME_URL}/api/legacy` with body `{"<list name>": ["ENSP…", …], …, "organism": <taxid>}`. Flame
 creates a fresh anonymous workspace, resolves the identifiers itself (`USERINPUT`), and returns
 `{"workspace": "…", "url": "…/w/<id>", "lists": […]}`; the browser opens that link. The call goes through
-the OnTheFly server because Flame sends no CORS headers. Lists: one per document (named after the
-document) or one merged list (user's choice). Organisms Flame does not support are flagged in the UI
+the OnTheFly server because Flame sends no CORS headers. The Send to Flame panel lists every annotated document (and every sheet of a workbook) with its number
+of selected genes; the user ticks any number of them (Select all / none) and sends them **in one call**,
+so Flame opens a single workspace holding all lists. Lists: one per ticked document/sheet (named
+`file` or `file › sheet`, only the selected genes that occur there) or one merged, de-duplicated list
+(user's choice). Organisms Flame does not support are flagged in the UI
 (`organisms.json` → `inFlame`).
 
 ## REST API (server)
@@ -100,12 +115,15 @@ All JSON; errors are `{"detail": "<human readable message>"}` with a 4xx/5xx sta
 |---|---|---|
 | `GET /api/config` | – | `AppConfig` |
 | `GET /api/organisms` | – | `Organism[]` |
-| `POST /api/documents` | multipart `file` | `DocumentInfo` (201); 413 too large, 415 unsupported type, 422 conversion failed, 503 converter not installed |
-| `POST /api/documents/text` | `{"name"?: str, "text": str}` | `DocumentInfo` (201) |
+| `POST /api/documents` | multipart `file` | `DocumentInfo` (201); 413 too large, 415 unsupported type, 422 conversion failed, 503 converter not installed, 507 storage full |
+| `GET /api/examples` | – | `ExampleFile[]` (bundled example files, grouped) |
+| `GET /api/examples/{file}` | – | the example file itself (download) |
+| `POST /api/examples/{file}/load` | – | `DocumentInfo` (201): opens the example as a document, same as uploading it; 404 unknown file, 503 converter not installed, 507 storage full |
+| `POST /api/documents/text` | `{"name"?: str, "text": str}` | `DocumentInfo` (201); 413 too long, 507 storage full |
 | `GET /api/documents/{id}/pdf` | – | `application/pdf` |
 | `DELETE /api/documents/{id}` | – | 204 |
 | `POST /api/annotate` | `AnnotateRequest` | `AnnotateResponse`; 502 if the tagger fails |
-| `POST /api/resolve` | `{"taxid": int, "ids": [str]}` | `{"proteins": {id: {"id","name","annotation"}}}` (best effort; missing ids are omitted) |
+| `POST /api/resolve` | `{"taxid": int, "ids": [str]}` (≤ 2,000 ids) | `{"proteins": {id: {"id","name","annotation"}}}` (best effort; missing and malformed ids are omitted) |
 | `POST /api/flame` | `FlameRequest` | `FlameResponse`; 502 with Flame's message if Flame refuses or is unreachable |
 | `GET /api/health` | – | `{"status": "ok"}` |
 
@@ -125,11 +143,23 @@ directory, with a timeout (`ONTHEFLY_CONVERT_TIMEOUT_S`, default 180).
 | `ONTHEFLY_STORAGE_DIR` | system temp dir + `/onthefly` |
 | `ONTHEFLY_RETENTION_HOURS` | `24` |
 | `ONTHEFLY_CONVERT_TIMEOUT_S` | `180` |
+| `ONTHEFLY_MAX_STORAGE_MB` | `2048` (storage quota; 507 when full) |
+| `ONTHEFLY_MAX_PDF_MB` | `100` (largest converted PDF kept) |
+| `ONTHEFLY_WORKER_MEMORY_MB` | `2048` (address-space limit of the parsing worker; Linux only) |
 | `ONTHEFLY_STATIC_DIR` | `../frontend/dist` (serves the built web app if present) |
+| `ONTHEFLY_EXAMPLES_DIR` | `../examples` (bundled example files) |
 | `TAGGER_URL` | `https://tagger.jensenlab.org` |
 | `STRING_URL` | `https://string-db.org` |
-| `FLAME_URL` | `https://flame-enricher.org` |
+| `FLAME_URL` | `https://flame-enrich.org` |
+| `FLAME_PUBLIC_URL` | – (public Flame address when `FLAME_URL` is internal; workspace links must point to one of the two) |
 | `SOFFICE_BIN`, `OCRMYPDF_BIN`, `GS_BIN` | `soffice`, `ocrmypdf`, `gs` |
+
+## Example files
+
+The 13 files in `examples/` are served by the backend (`/api/examples`). The web app has an Examples menu
+that opens any of them in one click, and links of the form `/#/annotate?example=<file>` open the app with
+that example loaded (used by the Help page). Examples needing a converter the server lacks are shown
+disabled with the reason.
 
 ## Layout
 
@@ -145,3 +175,28 @@ frontend/src/       types.ts, api.ts, categories.ts (shared contract)
                     App.tsx, main.tsx, styles.css, components/ (header, upload, document list, options)
 examples/           example input files
 ```
+
+## Hardening
+
+Uploaded files are untrusted. The server limits what one request or one file can cost (values in
+`backend/onthefly/`; the environment variables are in the configuration table above):
+
+| Limit | Value | Where |
+|---|---|---|
+| PDF decompression caps (pypdf) | ≤ 50 MB declared stream length, ≤ 20 MB output per decoded stream/image, ≤ 100 MB decoding work per stream | `convert.PYPDF_LIMITS` |
+| Zip-based files (.docx .xlsx .odt .ods) | ≤ 300 MB unpacked, ≤ 10,000 entries | `convert.MAX_UNZIPPED_BYTES`, `MAX_ZIP_ENTRIES` |
+| PDF pages handled | ≤ 5,000 (annotate requests too) | `convert.MAX_PDF_PAGES`, `main.MAX_PAGES` |
+| Rendered text pages (text, CSV/TSV, XML, pasted text, spreadsheets) | ≤ ~2,000 pages, ≤ 3,000,000 characters; the rest is cut with a warning | `render.MAX_RENDER_PAGES`, `MAX_TEXT_CHARS` |
+| Tables | ≤ 60,000 cells and ≤ 200 columns per table (14 columns per printed band); spreadsheets ≤ 50 sheets and ≤ 250,000 cells per workbook | `render.MAX_TABLE_CELLS`, `MAX_TABLE_COLUMNS`; `sheets.MAX_SHEETS`, `MAX_WORKBOOK_CELLS` |
+| XML pretty-printing | only up to 1,500,000 characters; larger files are shown as they are | `render.MAX_PRETTY_XML_CHARS` |
+| Parsing in a separate process | pypdf and python-calamine run in `onthefly.worker` with a wall-clock timeout and an address-space limit (`ONTHEFLY_WORKER_MEMORY_MB`, default 2048) | `worker.py` |
+| Converted PDF size | ≤ `ONTHEFLY_MAX_PDF_MB` (100) | `config.py` |
+| JSON bodies (checked before parsing; 413 above) | `/api/annotate` 64 MB (and ≤ 20,000,000 characters), `/api/resolve` 512 KB (≤ 2,000 ids), `/api/flame` 8 MB (≤ 10 lists, ≤ 20,000 ids per list); pasted text ≤ `ONTHEFLY_MAX_FILE_MB` | `main.BODY_LIMITS` |
+| Storage quota | everything under `ONTHEFLY_STORAGE_DIR` ≤ `ONTHEFLY_MAX_STORAGE_MB` (2048); new documents get 507 when full; expired documents are removed by a periodic cleanup | `main.py`, `storage.py` |
+| Conversions | at most 3 at a time; each within `ONTHEFLY_CONVERT_TIMEOUT_S` (spreadsheets 120 s) | `main.CONCURRENT_CONVERSIONS` |
+| Tagger | ≤ 3 requests in flight for the whole process (all users together), retries with back-off on 403/429/5xx, and a 150 s deadline per annotation request (it then returns what it has, with a warning) | `tagger.CONCURRENCY`, `DEADLINE_S` |
+
+Deployment: the Docker container runs as an unprivileged user with all Linux capabilities dropped and
+`no-new-privileges` (`docker-compose.yml`). The converters need no network; as they share the container with
+the server, which must reach the tagger, STRING and Flame, outbound traffic should be restricted to those hosts
+at the host or proxy level.

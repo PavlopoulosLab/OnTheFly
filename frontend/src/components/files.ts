@@ -26,9 +26,9 @@ export const FORMAT_GROUPS: FormatGroup[] = [
   },
   {
     label: 'Spreadsheets',
-    extensions: ['.xls', '.xlsx', '.ods'],
-    conversion: 'Converted to PDF with LibreOffice; every sheet is included.',
-    needs: 'libreoffice',
+    extensions: ['.xls', '.xlsx', '.xlsm', '.ods'],
+    conversion:
+      'Read directly on the server (no LibreOffice needed). Every visible, non-empty sheet is laid out as a table and gets its own sheet tab; hidden and empty sheets are left out.',
   },
   {
     label: 'Flat text and tables',

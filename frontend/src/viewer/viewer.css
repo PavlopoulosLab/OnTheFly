@@ -39,6 +39,16 @@
   color: var(--otf-muted);
   white-space: nowrap;
 }
+.otf-toolbar-sheet {
+  min-width: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #e8f0fe;
+  color: #174ea6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .otf-toolbar-spacer {
   flex: 1;
 }
@@ -125,6 +135,25 @@
   min-height: 0;
   overflow: auto;
   scrollbar-gutter: stable; /* keeps fit-to-width from oscillating when the scrollbar appears */
+}
+.otf-scroll:focus {
+  outline: none;
+}
+.otf-scroll:focus-visible {
+  outline: 2px solid var(--otf-focus);
+  outline-offset: -2px;
+}
+.otf-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .otf-pages {
   display: flex;
