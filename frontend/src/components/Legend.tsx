@@ -16,7 +16,11 @@ interface LegendProps {
  * each item toggles the highlights of its categories.
  */
 export default function Legend({ categories, visible, onToggle, counts }: LegendProps) {
-  const groups = groupCategories(CATEGORIES.filter((c) => categories.has(c.key)))
+  // Once the document is annotated, list only the types it contains (plus hidden ones, so they can be shown again).
+  const annotated = counts.size > 0
+  const groups = groupCategories(
+    CATEGORIES.filter((c) => categories.has(c.key) && (!annotated || (counts.get(c.key) ?? 0) > 0 || !visible.has(c.key))),
+  )
   if (groups.length === 0) return null
   const hidden = [...categories].filter((k) => !visible.has(k))
 

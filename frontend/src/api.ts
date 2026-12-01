@@ -3,6 +3,7 @@ import type {
   AnnotateResponse,
   AppConfig,
   DocumentInfo,
+  ExampleFile,
   FlameRequest,
   FlameResponse,
   Organism,
@@ -62,6 +63,12 @@ export function uploadDocument(file: File, signal?: AbortSignal): Promise<Docume
 
 export const createTextDocument = (text: string, name?: string) =>
   request<DocumentInfo>('/api/documents/text', json({ text, name }))
+
+export const getExamples = () => request<ExampleFile[]>('/api/examples')
+
+/** Open a bundled example as a new document (converted on the server, no upload needed). */
+export const loadExample = (file: string) =>
+  request<DocumentInfo>(`/api/examples/${encodeURIComponent(file)}/load`, { method: 'POST' })
 
 export const deleteDocument = (id: string) =>
   request<void>(`/api/documents/${encodeURIComponent(id)}`, { method: 'DELETE' })

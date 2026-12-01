@@ -61,6 +61,16 @@ export type SourceFormat =
   | 'image'
   | 'postscript'
 
+/**
+ * A named part of a document, currently one worksheet of a spreadsheet. Each sheet starts on a new
+ * PDF page; pages are 0-based and inclusive (same index as LoadedDocument.pageTexts).
+ */
+export interface DocumentSection {
+  name: string
+  firstPage: number
+  lastPage: number
+}
+
 export interface DocumentInfo {
   id: string
   /** Original file name, or the name given to pasted text. */
@@ -71,6 +81,27 @@ export interface DocumentInfo {
   sourceFormat: SourceFormat
   /** e.g. "OCR was used: recognition errors are possible." */
   warnings: string[]
+  /**
+   * Worksheets of a spreadsheet (.xlsx/.xls/.ods), in workbook order, hidden and empty sheets left out.
+   * Absent or empty for every other format. Shown as sheet tabs inside the document's tab.
+   */
+  sections?: DocumentSection[]
+}
+
+/** One bundled example file (GET /api/examples). */
+export interface ExampleFile {
+  /** File name, also the id used in URLs, e.g. "excel_multi_sheet.xlsx". */
+  file: string
+  /** Label shown to users, e.g. "MS Excel (*.xlsx) example (multiple sheets)". */
+  label: string
+  group: 'PDF' | 'Office text' | 'Spreadsheet' | 'Text' | 'Image'
+  sizeBytes: number
+  /** Optional converter this example needs; null if it works on every server. */
+  needs: 'libreoffice' | 'ocr' | 'ghostscript' | null
+  /** False when the needed converter is not installed on this server (then it can be downloaded but not opened). */
+  available: boolean
+  /** Download link, e.g. /api/examples/excel_multi_sheet.xlsx */
+  downloadUrl: string
 }
 
 export interface AppConfig {
@@ -83,6 +114,8 @@ export interface AppConfig {
   flameUrl: string
   taggerUrl: string
   version: string
+  /** Uploaded files and their PDFs are deleted after this many hours. */
+  retentionHours: number
 }
 
 export interface Organism {

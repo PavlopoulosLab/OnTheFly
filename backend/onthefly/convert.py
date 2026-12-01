@@ -320,14 +320,19 @@ def render_table_pdf(text: str, ext: str, out: Path) -> list[str]:
             pdf.ln(1)
             pdf.set_font(SANS, size=size)
 
-        # Column widths in proportion to typical content length (capped), so short columns stay narrow.
-        weights = []
-        for c in range(start, end):
-            lengths = sorted(len(r[c]) for r in rows[:500])
-            typical = lengths[int(len(lengths) * 0.9)] if lengths else 1
-            weights.append(min(max(typical, 3), 40))
+        # Column widths follow the typical (90th percentile, capped) content width, and are never
+        # narrower than the longest word of the header, so short columns stay narrow and headers unbroken.
         usable = pdf.epw
-        widths = [usable * w / sum(weights) for w in weights]
+        desired = []
+        for c in range(start, end):
+            widths_mm = sorted(pdf.get_string_width(r[c][:80]) for r in rows[1:300]) or [0.0]
+            typical = min(widths_mm[int(len(widths_mm) * 0.9)], usable / 3)
+            pdf.set_font(SANS, "B", size=size)
+            header = max((pdf.get_string_width(w) for w in rows[0][c].split()), default=0.0)
+            pdf.set_font(SANS, size=size)
+            desired.append(max(typical, header, 6.0) + 2.5)
+        scale = usable / sum(desired)
+        widths = [w * scale for w in desired]
         # Keep every row shorter than a page: limit each cell to MAX_CELL_LINES wrapped lines.
         char_mm = size * 0.3528 * 0.55
         limits = [max(8, int(w / char_mm) * MAX_CELL_LINES) for w in widths]

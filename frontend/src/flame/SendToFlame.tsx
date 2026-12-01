@@ -8,6 +8,9 @@ import type { ListMode } from './lists'
 import { documentOrganisms, genesPerDocument, planFlameLists } from './lists'
 import './flame.css'
 
+/** Served from public/; BASE_URL keeps it working when the app is deployed under a sub-path. */
+const FLAME_LOGO = `${import.meta.env.BASE_URL}flame-logo.png`
+
 export interface SendToFlameProps {
   docs: LoadedDocument[]
   selected: ReadonlySet<RefKey>
@@ -99,7 +102,7 @@ export default function SendToFlame({ docs, selected, proteinInfo, organisms, co
   const header = (
     <div className="fl-head">
       <a href={flameUrl} target="_blank" rel="noopener noreferrer" className="fl-logo-link" title={`Open Flame 3.0 (${flameHost})`}>
-        <img src="/flame-logo.png" alt="Flame 3.0" className="fl-logo" />
+        <img src={FLAME_LOGO} alt="Flame 3.0" className="fl-logo" />
       </a>
       <div>
         <h3 className="fl-title">Functional enrichment with Flame 3.0</h3>
@@ -228,7 +231,7 @@ export default function SendToFlame({ docs, selected, proteinInfo, organisms, co
 
       <div className="fl-actions">
         <button type="button" className="fl-send" onClick={send} disabled={sending || disabledReason !== null}>
-          <img src="/flame-logo.png" alt="" aria-hidden="true" className="fl-send-icon" />
+          <img src={FLAME_LOGO} alt="" aria-hidden="true" className="fl-send-icon" />
           {sending ? 'Sending to Flame…' : geneCount ? `Send ${geneCount} ${geneCount === 1 ? 'gene' : 'genes'} to Flame` : 'Send genes to Flame'}
         </button>
         {disabledReason && !sending && <span className="fl-reason">{disabledReason}</span>}

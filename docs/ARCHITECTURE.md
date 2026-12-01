@@ -26,7 +26,8 @@ replaces pdf2htmlEX, which is unmaintained and hard to install.
 | Input | Conversion (server) | Needs |
 |---|---|---|
 | `.pdf` | passed through; if it has no text layer and OCR is available, OCRmyPDF adds one | (OCRmyPDF optional) |
-| `.doc .docx .odt .rtf .xls .xlsx .ods` | LibreOffice `soffice --headless --convert-to pdf` | LibreOffice |
+| `.doc .docx .odt .rtf` | LibreOffice `soffice --headless --convert-to pdf` | LibreOffice |
+| `.xls .xlsx .ods` | read with python-calamine; every visible, non-empty sheet rendered as a table (fpdf2), each sheet starting on a new page; `DocumentInfo.sections` gives each sheet's page range | nothing |
 | `.txt .tsv .csv .xml` | rendered to PDF in pure Python (fpdf2, bundled DejaVu fonts; CSV/TSV as a table) | nothing |
 | `.bmp .png .jpg .jpeg .tif .tiff` | OCRmyPDF (Tesseract) → searchable PDF | OCRmyPDF, Tesseract |
 | `.ps .eps` | Ghostscript `ps2pdf`; OCR if the result has no text | Ghostscript |
@@ -82,14 +83,28 @@ Tagger type codes → categories (`frontend/src/categories.ts` is the single sou
   selected by "Select all" unless the user opts in.
 - Selection is per identifier (`type:id`), shared by the tables and the document popups.
 
+The entity panel shows an **All** tab with every term and one tab per category group (Genes/proteins,
+Chemicals, Organisms, Gene Ontology, Tissues, Diseases & phenotypes, Environments) that has matches, each
+with its count. Every tab is the same sortable, grouped table; Select all / none and CSV download act on
+the visible rows of the current tab. Scope: current document, current sheet, or all documents.
+
+## Documents, sheets and tabs
+
+Every uploaded file, pasted text or example is its own document tab. A spreadsheet's worksheets are
+sheet tabs inside its document tab (from `DocumentInfo.sections`); the viewer shows the pages of the
+active sheet. Mentions know their page, so they map to a sheet.
+
 ## Sending to Flame
 
 Only gene/protein identifiers can be sent. The server posts to Flame's v2-compatible endpoint
 `POST {FLAME_URL}/api/legacy` with body `{"<list name>": ["ENSP…", …], …, "organism": <taxid>}`. Flame
 creates a fresh anonymous workspace, resolves the identifiers itself (`USERINPUT`), and returns
 `{"workspace": "…", "url": "…/w/<id>", "lists": […]}`; the browser opens that link. The call goes through
-the OnTheFly server because Flame sends no CORS headers. Lists: one per document (named after the
-document) or one merged list (user's choice). Organisms Flame does not support are flagged in the UI
+the OnTheFly server because Flame sends no CORS headers. The Send to Flame panel lists every annotated document (and every sheet of a workbook) with its number
+of selected genes; the user ticks any number of them (Select all / none) and sends them **in one call**,
+so Flame opens a single workspace holding all lists. Lists: one per ticked document/sheet (named
+`file` or `file › sheet`, only the selected genes that occur there) or one merged, de-duplicated list
+(user's choice). Organisms Flame does not support are flagged in the UI
 (`organisms.json` → `inFlame`).
 
 ## REST API (server)
@@ -101,6 +116,9 @@ All JSON; errors are `{"detail": "<human readable message>"}` with a 4xx/5xx sta
 | `GET /api/config` | – | `AppConfig` |
 | `GET /api/organisms` | – | `Organism[]` |
 | `POST /api/documents` | multipart `file` | `DocumentInfo` (201); 413 too large, 415 unsupported type, 422 conversion failed, 503 converter not installed |
+| `GET /api/examples` | – | `ExampleFile[]` (bundled example files, grouped) |
+| `GET /api/examples/{file}` | – | the example file itself (download) |
+| `POST /api/examples/{file}/load` | – | `DocumentInfo` (201): opens the example as a document, same as uploading it |
 | `POST /api/documents/text` | `{"name"?: str, "text": str}` | `DocumentInfo` (201) |
 | `GET /api/documents/{id}/pdf` | – | `application/pdf` |
 | `DELETE /api/documents/{id}` | – | 204 |
@@ -126,10 +144,18 @@ directory, with a timeout (`ONTHEFLY_CONVERT_TIMEOUT_S`, default 180).
 | `ONTHEFLY_RETENTION_HOURS` | `24` |
 | `ONTHEFLY_CONVERT_TIMEOUT_S` | `180` |
 | `ONTHEFLY_STATIC_DIR` | `../frontend/dist` (serves the built web app if present) |
+| `ONTHEFLY_EXAMPLES_DIR` | `../examples` (bundled example files) |
 | `TAGGER_URL` | `https://tagger.jensenlab.org` |
 | `STRING_URL` | `https://string-db.org` |
 | `FLAME_URL` | `https://flame-enricher.org` |
 | `SOFFICE_BIN`, `OCRMYPDF_BIN`, `GS_BIN` | `soffice`, `ocrmypdf`, `gs` |
+
+## Example files
+
+The 13 files in `examples/` are served by the backend (`/api/examples`). The web app has an Examples menu
+that opens any of them in one click, and links of the form `/#/annotate?example=<file>` open the app with
+that example loaded (used by the Help page). Examples needing a converter the server lacks are shown
+disabled with the reason.
 
 ## Layout
 
