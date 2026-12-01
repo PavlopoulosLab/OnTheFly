@@ -396,3 +396,132 @@ export function WordCloud({
     </div>
   )
 }
+
+// ------------------------------------------------------------------ similarity heatmap (units × units)
+
+/**
+ * Colour of a similarity on the blue ramp, scaled to [0, max] (max = the largest similarity between two different
+ * documents, so that typical small values still differ). 0 is a light neutral.
+ */
+export function similarityFill(v: number, max = 1): { fill: string; ink: string } {
+  if (v <= 0) return { fill: '#f3f5f8', ink: INK_2 }
+  const step = Math.min(BLUE.length - 1, Math.max(0, Math.round((v / Math.max(max, 1e-9)) * (BLUE.length - 1))))
+  return { fill: BLUE[step], ink: step >= 7 ? '#ffffff' : INK }
+}
+
+/** A similarity for display: "–" for none, "<0.01" for tiny values, else two decimals. */
+export function formatSimilarity(v: number): string {
+  if (v <= 0) return '–'
+  if (v < 0.01) return '<0.01'
+  return v.toFixed(2)
+}
+
+export function SimilarityHeatmap({
+  labels,
+  values,
+  title,
+  selectedCell,
+  onCell,
+  cellTooltip,
+  setTip,
+  compact,
+  max,
+}: {
+  labels: string[]
+  values: number[][]
+  /** Accessible name, e.g. "Similarity of the documents (Jaccard, genes/proteins)". */
+  title: string
+  selectedCell: [number, number] | null
+  onCell: (i: number, j: number) => void
+  cellTooltip: (i: number, j: number) => ReactNode
+  setTip: (t: TooltipState | null) => void
+  /** Smaller labels for small multiples. */
+  compact?: boolean
+  /** Top of the colour scale (largest off-diagonal value). */
+  max: number
+}) {
+  const [ref, width] = useWidth<HTMLDivElement>()
+  const n = labels.length
+  const short = (s: string) => (s.includes(' › ') ? s.slice(s.lastIndexOf(' › ') + 3) : s)
+  const labelW = compact ? 110 : 180
+  const headH = compact ? 86 : 120
+  const cell = Math.max(compact ? 16 : 22, Math.min(64, Math.floor((width - labelW - 10) / Math.max(1, n))))
+  const w = labelW + cell * n + 10
+  const h = headH + cell * n + 4
+  const showValues = cell >= 34
+  const fs = compact ? 10 : 11.5
+  return (
+    <div ref={ref} className="st-chart st-chart-scroll">
+      {width > 0 && (
+        <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="group" aria-label={title} fontFamily={FONT}>
+          <rect width={w} height={h} fill={SURFACE} />
+          {labels.map((l, j) => (
+            <text key={`c${j}`} transform={`translate(${labelW + j * cell + cell / 2 + 4},${headH - 6}) rotate(-45)`} fontSize={fs} fill={INK_2}>
+              <title>{l}</title>
+              {truncate(short(l), compact ? 14 : 22)}
+            </text>
+          ))}
+          {labels.map((l, i) => (
+            <text key={`r${i}`} x={labelW - 8} y={headH + i * cell + cell / 2 + 4} fontSize={fs} textAnchor="end" fill={INK}>
+              <title>{l}</title>
+              {truncate(short(l), compact ? 15 : 26)}
+            </text>
+          ))}
+          {values.map((row, i) =>
+            row.map((v, j) => {
+              const diag = i === j
+              const { fill, ink } = diag ? { fill: '#e6e9ee', ink: INK_2 } : similarityFill(v, max)
+              const sel = !!selectedCell && ((selectedCell[0] === i && selectedCell[1] === j) || (selectedCell[0] === j && selectedCell[1] === i))
+              return (
+                <g
+                  key={`${i}-${j}`}
+                  className={diag ? undefined : 'st-mark is-selectable'}
+                  role={diag ? undefined : 'button'}
+                  tabIndex={diag ? -1 : 0}
+                  aria-label={diag ? undefined : `${labels[i]} and ${labels[j]}: similarity ${formatSimilarity(v)}. Show shared terms`}
+                  onClick={() => !diag && onCell(i, j)}
+                  onKeyDown={(e) => {
+                    if (!diag && (e.key === 'Enter' || e.key === ' ')) {
+                      e.preventDefault()
+                      onCell(i, j)
+                    }
+                  }}
+                  onMouseMove={(e) => !diag && setTip({ x: e.clientX, y: e.clientY, content: cellTooltip(i, j) })}
+                  onMouseLeave={() => setTip(null)}
+                >
+                  <rect
+                    x={labelW + j * cell + 1}
+                    y={headH + i * cell + 1}
+                    width={cell - 2}
+                    height={cell - 2}
+                    rx={3}
+                    fill={fill}
+                    stroke={sel ? '#c2410c' : 'none'}
+                    strokeWidth={sel ? 2.5 : 0}
+                  />
+                  {showValues && !diag && (
+                    <text x={labelW + j * cell + cell / 2} y={headH + i * cell + cell / 2 + 4} fontSize={11} textAnchor="middle" fill={ink}>
+                      {formatSimilarity(v)}
+                    </text>
+                  )}
+                </g>
+              )
+            }),
+          )}
+        </svg>
+      )}
+    </div>
+  )
+}
+
+/** Colour scale legend: no shared term → the largest similarity between two different documents. */
+export function SimilarityLegend({ max }: { max: number }) {
+  return (
+    <div className="st-legend">
+      <span>none</span>
+      <span className="st-legend-bar" aria-hidden="true" style={{ background: `linear-gradient(90deg, #f3f5f8, ${BLUE.join(', ')})` }} />
+      <span>{max > 0 ? `${max.toFixed(2)} (most similar pair)` : '0'}</span>
+      <span className="st-legend-note">The grey diagonal compares a document with itself.</span>
+    </div>
+  )
+}

@@ -32,6 +32,7 @@ const SECTIONS = [
   { id: 'help-categories', title: 'Entity types, colours and databases' },
   { id: 'help-tables', title: 'Entity tables: tabs, duplicates and ambiguous matches' },
   { id: 'help-stats', title: 'Statistics: frequencies, bar charts and word cloud' },
+  { id: 'help-similarity', title: 'How similar are the documents? (similarity heatmaps)' },
   { id: 'help-selection', title: 'Selecting genes and other entities' },
   { id: 'help-send', title: 'Sending genes to Flame (one or many documents)' },
   { id: 'help-privacy', title: 'Privacy' },
@@ -158,7 +159,8 @@ export default function Help({ config, organisms, examples }: HelpProps) {
           </li>
           <li>
             <strong>Look at the statistics</strong> in the <em>Statistics</em> tab: bar charts of the entity types and
-            of the most frequent terms, a word cloud, and the terms shared by several documents.
+            of the most frequent terms, a word cloud, the terms shared by several documents, and heat maps of how
+            similar the documents are, for the term categories you choose.
           </li>
           <li>
             <strong>Select genes/proteins</strong> with the check boxes, with <em>Select all</em> /{' '}
@@ -309,6 +311,47 @@ export default function Help({ config, organisms, examples }: HelpProps) {
           <li>
             Every chart has a <em>Table</em> button (the same data as a table), and downloads as <em>SVG</em> (for
             figures and slides) and <em>CSV</em> (for spreadsheets).
+          </li>
+        </ul>
+      </Section>
+
+      <Section id="help-similarity" title="How similar are the documents? (similarity heatmaps)">
+        <p>
+          The <em>Document similarity</em> card of the <em>Statistics</em> tab compares every pair of documents (and,
+          for workbooks, every worksheet) by the terms they contain, and shows the result as a heat map: one row and one
+          column per document, the darker a cell the more similar the two documents. Use <em>All documents</em> above to
+          compare different files, or show a single workbook to compare its sheets.
+        </p>
+        <ul>
+          <li>
+            <strong>Choose the term categories</strong> with the check boxes, e.g. only genes/proteins, or genes and
+            diseases. Tick <em>Only the selected entities</em> to compare the documents on the entities you have
+            selected. The heat map is recomputed as soon as you change the categories or the selection.
+          </li>
+          <li>
+            <strong>Measure</strong>: <em>Jaccard</em> is the share of distinct terms two documents have in common
+            (shared terms ÷ all terms of the two; how often a term is mentioned does not matter). <em>Cosine</em> also
+            takes the number of mentions into account, so two documents that discuss the same terms equally often score
+            high.
+          </li>
+          <li>
+            <strong>One heat map or one per category</strong>: compare the documents on all ticked categories at once,
+            or side by side for each category (genes, chemicals, diseases…), which shows, for instance, that two papers
+            study different genes but the same diseases. All heat maps share one colour scale.
+          </li>
+          <li>
+            <strong>Order</strong>: <em>similar documents together</em> clusters the documents (average-linkage
+            hierarchical clustering), so groups of related documents form dark blocks; <em>as opened</em> keeps the tab
+            order. For workbooks, <em>Compare</em> chooses between each worksheet and whole files.
+          </li>
+          <li>
+            The colours run from no shared term (light grey, “–”) to the most similar pair shown (dark blue), so that
+            small differences remain visible; the exact values are in the cells, the tooltips, the table view and the
+            CSV download. The grey diagonal compares a document with itself.
+          </li>
+          <li>
+            <strong>Click a cell</strong> to list the terms the two documents share, most mentioned first, and select
+            them with one button, e.g. to send the genes two papers have in common to Flame.
           </li>
         </ul>
       </Section>

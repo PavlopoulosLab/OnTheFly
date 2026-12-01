@@ -11,6 +11,7 @@ import { buildRows, type EntityRow } from '../tables/rows'
 import { tabsFor, tabSlug, type TabId } from '../tables/tabs'
 import type { DocumentSection, LoadedDocument, ProteinInfo, SelectionProps } from '../types'
 import { BarChart, ChartCard, fmt, Heatmap, Tooltip, WordCloud, type TooltipState } from './charts'
+import DocumentSimilarity from './DocumentSimilarity'
 import { perGroup, rowKey, statsCsv, summarise, termTargetMatrix, topTerms, valueOf, type Measure } from './stats'
 import './stats.css'
 
@@ -296,6 +297,8 @@ export default function Statistics({ docs, activeDocId, activeSection, scope, on
           }))}
         />
       </ChartCard>
+
+      <DocumentSimilarity rows={rows} docs={docs} selected={selected} onSelect={onSelect} setTip={setTip} fileScope={fileScope} />
 
       {multi && matrix.targets.length > 1 && matrix.rows.length > 0 && (
         <ChartCard

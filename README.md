@@ -47,6 +47,11 @@ one or many documents to [Flame 3.0](https://flame-enrich.org) in one click for 
   types, ranked bars of the most frequent terms (top 10–50, by mentions or by number of documents/sheets, per
   category), a **word cloud** sized by frequency, and a heat map of the terms shared by several documents and
   sheets. Hover for details, click a bar or word to select it, and download every chart as SVG or its data as CSV.
+- **Document similarity heatmaps**: how similar the documents (and worksheets) are to each other, from the term
+  categories you tick (e.g. genes only, or genes and diseases) or from the selected entities only, recomputed on
+  every change. Jaccard (shared distinct terms) or cosine (weighted by mentions); one heatmap for the ticked
+  categories or one per category; documents in tab order or clustered so that similar documents sit together.
+  Click a cell to list the terms two documents share and select them (e.g. the shared genes, to send to Flame).
 - **Send many documents to Flame 3.0 at once**: tick any number of documents and worksheets (or Select all) and
   send their selected genes in **one** request. Flame opens **one workspace** with **one list per document/sheet**,
   or with **one merged list**, as you choose.
