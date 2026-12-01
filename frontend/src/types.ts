@@ -183,6 +183,20 @@ export interface LoadedDocument {
   /** Settings used for the current annotation. */
   taxid?: number
   categories?: CategoryKey[]
+  /** When and how the current annotation was made (shown in "Parameters used"). */
+  run?: AnnotationRun
+}
+
+/** One annotation run of a document. */
+export interface AnnotationRun {
+  /** ISO time the annotation started. */
+  at: string
+  /** Duration in milliseconds. */
+  ms: number
+  /** Requests to the server (long documents are sent in several). */
+  requests: number
+  pages: number
+  characters: number
 }
 
 /** Stable selection key of an entity candidate: `${type}:${id}`. */

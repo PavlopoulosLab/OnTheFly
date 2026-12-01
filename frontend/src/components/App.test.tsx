@@ -342,6 +342,18 @@ describe('App', () => {
     expect($('[data-testid="viewer"]')!.dataset.focus).not.toBe('')
   })
 
+  it('shows the parameters used for the annotation in each view', async () => {
+    await addPastedText()
+    const boxes = $$('.view-pane .rp')
+    expect(boxes.length).toBeGreaterThanOrEqual(2) // Document and Entities (Statistics renders when shown)
+    const text = boxes[0].textContent ?? ''
+    expect(text).toContain('Parameters used')
+    expect(text).toContain('Pasted text 1')
+    expect(text).toContain('NCBI taxonomy 9606')
+    expect(text).toContain('JensenLab tagger')
+    expect(boxes[1].textContent).toContain('Scope')
+  })
+
   it('has a separate Flame lists page for combining several documents, and a per-document Flame button', async () => {
     await addPastedText()
     await remountAt('/#/flame')

@@ -1,8 +1,9 @@
 // "How similar are the documents?" Heatmaps of pairwise document (or worksheet) similarity, computed from the
 // terms of the categories the user ticks, or from the selected entities only. Recomputed on every change.
 // Click a cell to list the terms the two documents share and select them.
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { CATEGORIES } from '../categories'
+import type { ParamItem } from '../params/runParams'
 import type { EntityRow } from '../tables/rows'
 import { rowInTab, type CategoryGroup } from '../tables/tabs'
 import { refKey, type LoadedDocument, type RefKey } from '../types'
@@ -21,6 +22,8 @@ interface Props {
   setTip: (t: TooltipState | null) => void
   /** File-name-safe scope name for downloads. */
   fileScope: string
+  /** Receives the heatmap settings for the "Parameters used" box. */
+  onParams?: (items: ParamItem[]) => void
 }
 
 interface Panel {
@@ -31,7 +34,7 @@ interface Panel {
   b: string
 }
 
-export default function DocumentSimilarity({ rows, docs, selected, onSelect, setTip, fileScope }: Props) {
+export default function DocumentSimilarity({ rows, docs, selected, onSelect, setTip, fileScope, onParams }: Props) {
   const presentGroups = useMemo(
     () => [...new Set(CATEGORIES.map((c) => c.group))].filter((g) => rows.some((r) => rowInTab(r, g))),
     [rows],
@@ -81,6 +84,22 @@ export default function DocumentSimilarity({ rows, docs, selected, onSelect, set
   // Units in scope (any category): decides whether similarity can be shown at all.
   const allUnits = useMemo(() => buildUnits(rows, order, hasSheets && splitSheets, docNames), [rows, order, hasSheets, splitSheets, docNames])
   const truncated = allUnits.length > MAX_UNITS
+
+  const paramsKey = JSON.stringify([allUnits.length >= 2, groups, onlySelected, metric, perCategory, clustered, hasSheets && splitSheets, hasSheets])
+  useEffect(() => {
+    const items: ParamItem[] = [
+      {
+        label: 'Similarity',
+        value: metric === 'jaccard' ? 'Jaccard (shared distinct terms / all distinct terms)' : 'Cosine (term mention counts)',
+      },
+      { label: 'Similarity terms', value: `${groups.length ? groups.join(', ') : 'none'}${onlySelected ? ' · selected entities only' : ''}` },
+      { label: 'Similarity heatmaps', value: perCategory ? 'one per category' : 'one for the ticked categories' },
+      { label: 'Heatmap order', value: clustered ? 'clustered (average linkage)' : 'tab order' },
+    ]
+    if (hasSheets) items.push({ label: 'Worksheets', value: splitSheets ? 'each sheet separately' : 'whole workbook' })
+    onParams?.(allUnits.length >= 2 ? items : [])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-sent only when the settings change
+  }, [paramsKey, onParams])
 
   const toggleGroup = (g: CategoryGroup) => {
     setPanel(null)

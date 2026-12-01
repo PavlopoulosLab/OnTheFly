@@ -183,6 +183,15 @@ export default function Help({ config, organisms, examples }: HelpProps) {
             them (each keeps its own organism).
           </li>
           <li>
+            <strong>Check the parameters used.</strong> Each view (<em>Document</em>, <em>Entities</em>,{' '}
+            <em>Statistics</em>) starts with a <em>Parameters used</em> box, updated after every annotation run: for
+            each document or sheet in the view, how its text was obtained (PDF text layer, LibreOffice, OCR…), the
+            organism, the entity types, when it was annotated and how long it took, and the results (matches, distinct
+            entities, ambiguous matches, warnings); then the tagger and the OnTheFly version, and the settings of the
+            view itself (scope, category tab, search and sorting, chart and heatmap options). <em>Copy as text</em>{' '}
+            copies it all, e.g. for the methods section of a paper. Click the heading to fold the box away.
+          </li>
+          <li>
             <strong>Light or dark?</strong> OnTheFly opens in the light theme. The button at the top right switches
             between <em>Light</em>, <em>Dark</em> and <em>System</em> (follows your computer's setting); your choice is
             remembered in this browser. Document

@@ -1,6 +1,7 @@
 import { act, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ParamItem } from '../params/runParams'
 import type { DocumentSection, LoadedDocument, RefKey } from '../types'
 import { refKey } from '../types'
 import EntityTable from './EntityTable'
@@ -58,6 +59,7 @@ function renderTable(
   scopeDocId: string | null,
   onFocusMention = vi.fn<(m: Mention) => void>(),
   scopeSection: DocumentSection | null = null,
+  onViewParams?: (items: ParamItem[]) => void,
 ) {
   const selection: { current: Set<RefKey> } = { current: new Set() }
   const scopeSetter: { current: (s: Scope) => void } = { current: () => {} }
@@ -73,6 +75,7 @@ function renderTable(
         scopeSection={scope.section}
         proteinInfo={proteinInfo}
         onFocusMention={onFocusMention}
+        onViewParams={onViewParams}
         selected={selected}
         onSelect={(keys, on) =>
           setSelected((prev) => {
@@ -112,6 +115,17 @@ const keyDown = (el: Element, key: string) =>
   })
 
 describe('EntityTable', () => {
+  it('reports its settings for the "Parameters used" box', () => {
+    const reported: ParamItem[][] = []
+    renderTable([docA], 'a', undefined, null, (items) => reported.push(items))
+    const last = () => Object.fromEntries(reported[reported.length - 1].map((p) => [p.label, p.value]))
+    expect(last()['Sorted by']).toBe('Mentions, descending')
+    expect(last()['Search']).toBe('none')
+    expect(last()['Ambiguous candidates in Select all']).toBe('not included')
+    click(button('Name'))
+    expect(last()['Sorted by']).toBe('Name, ascending')
+  })
+
   it('shows a friendly message when nothing is annotated', () => {
     renderTable([{ ...docA, annotation: undefined, status: 'ready' }], null)
     expect(container.textContent).toContain('No annotated document yet')

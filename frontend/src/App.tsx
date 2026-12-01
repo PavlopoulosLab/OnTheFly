@@ -2,7 +2,7 @@
 // their active sheets, annotation settings, selection, protein names, legend visibility, entity-panel
 // scope and focus requests.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { annotateInBatches } from './annotateBatches'
+import { annotateInBatches, pageBatches } from './annotateBatches'
 import * as api from './api'
 import { DEFAULT_CATEGORIES, DEFAULT_TAXID } from './categories'
 import AnnotationOptions from './components/AnnotationOptions'
@@ -49,6 +49,7 @@ import { sectionsOf } from './sections'
 import { groupEntities, type Mention } from './tables/grouping'
 import type {
   AnnotateResponse,
+  AnnotationRun,
   AppConfig,
   CategoryKey,
   DocumentInfo,
@@ -58,6 +59,8 @@ import type {
   ProteinInfo,
   RefKey,
 } from './types'
+import RunParameters from './params/RunParameters'
+import { documentViewParams, runReport } from './params/runParams'
 import Statistics from './stats/Statistics'
 import PdfViewer from './viewer/PdfViewer'
 
@@ -196,13 +199,15 @@ export default function App() {
 
       if (!hasText(pages)) {
         annotationControllers.current.delete(docId)
-        updateDoc(docId, { ...done, status: 'annotated', annotation: emptyAnnotation(pages.length) })
+        const run: AnnotationRun = { at: new Date().toISOString(), ms: 0, requests: 0, pages: pages.length, characters: 0 }
+        updateDoc(docId, { ...done, status: 'annotated', annotation: emptyAnnotation(pages.length), run })
         return
       }
 
       const ctrl = new AbortController()
       annotationControllers.current.set(docId, ctrl)
       updateDoc(docId, { status: 'annotating', error: undefined })
+      const started = new Date()
       try {
         const annotation = await annotateInBatches(
           api.annotate,
@@ -213,7 +218,14 @@ export default function App() {
         if (annotation.pages.length !== pages.length) {
           throw new Error('The annotation service returned an unexpected number of pages.')
         }
-        updateDoc(docId, { ...done, status: 'annotated', annotation })
+        const run: AnnotationRun = {
+          at: started.toISOString(),
+          ms: Date.now() - started.getTime(),
+          requests: pageBatches(pages).length,
+          pages: pages.length,
+          characters: pages.reduce((n, p) => n + p.length, 0),
+        }
+        updateDoc(docId, { ...done, status: 'annotated', annotation, run })
         resolveNewProteins(annotation)
       } catch (e) {
         if (!ctrl.signal.aborted) updateDoc(docId, { status: 'error', error: errorMessage(e) })
@@ -672,6 +684,12 @@ export default function App() {
                     className={`view-pane view-pane-document${mainView === 'document' ? '' : ' is-hidden'}`}
                     aria-hidden={mainView !== 'document'}
                   >
+                    {activeDoc && (
+                      <RunParameters
+                        view="Document"
+                        report={runReport([activeDoc], activeSection, organisms, config, documentViewParams(activeDoc, activeSection, visibleCategories))}
+                      />
+                    )}
                     <Legend
                       categories={legendCategories}
                       visible={visibleCategories}
@@ -745,6 +763,8 @@ export default function App() {
                         proteinInfo={proteinInfo}
                         selected={selected}
                         onSelect={onSelect}
+                        organisms={organisms}
+                        config={config}
                       />
                     )}
                   </div>

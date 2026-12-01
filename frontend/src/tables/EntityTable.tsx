@@ -9,6 +9,7 @@ import { displayId, linksFor, sourceLink } from '../links'
 import { targetName } from '../sections'
 import type { CategoryKey, DocumentSection, EntityRef, LoadedDocument, ProteinInfo, RefKey, SelectionProps } from '../types'
 import { parseRefKey, refKey } from '../types'
+import type { ParamItem } from '../params/runParams'
 import type { Mention } from './grouping'
 import { groupEntities } from './grouping'
 import type { EntityRow, SortKey, SortState } from './rows'
@@ -35,6 +36,17 @@ export interface EntityTableProps extends SelectionProps {
   scopeSection: DocumentSection | null
   proteinInfo: Record<string, ProteinInfo>
   onFocusMention: (m: Mention) => void
+  /** Receives the table's settings (tab, search, sorting…) for the "Parameters used" box. */
+  onViewParams?: (items: ParamItem[]) => void
+}
+
+const SORT_LABELS: Record<SortKey, string> = {
+  name: 'Name',
+  category: 'Category',
+  identifier: 'Identifier',
+  matched: 'Matched text',
+  mentions: 'Mentions',
+  documents: 'Documents',
 }
 
 /** Rows rendered at first; more on request (keeps thousands of entities responsive without virtualisation). */
@@ -61,6 +73,7 @@ export default function EntityTable({
   onFocusMention,
   selected,
   onSelect,
+  onViewParams,
 }: EntityTableProps) {
   const showDocs = scopeDocId === null
   // A sheet only makes sense within one document. Keyed on its fields so a re-created but equal object does
@@ -111,6 +124,27 @@ export default function EntityTable({
   const clearableKeys = useMemo(() => allSelectableKeys(visible, shown), [visible, shown])
   const targetSelected = useMemo(() => targetKeys.filter((k) => selected.has(k)).length, [targetKeys, selected])
   const hereSelected = useMemo(() => clearableKeys.filter((k) => selected.has(k)).length, [clearableKeys, selected])
+  // --- settings for the "Parameters used" box --------------------------------
+  const viewParams = useMemo<ParamItem[]>(
+    () => [
+      { label: 'Category tab', value: `${activeTabInfo.label} (${activeTabInfo.count})` },
+      { label: 'Search', value: deferredQuery.trim() ? `"${deferredQuery.trim()}"` : 'none' },
+      { label: 'Sorted by', value: `${SORT_LABELS[sort.key]}, ${sort.dir === 'asc' ? 'ascending' : 'descending'}` },
+      { label: 'Rows shown', value: `${visible.length.toLocaleString()} of ${rows.length.toLocaleString()} entities` },
+      {
+        label: 'Grouping',
+        value: 'spellings of the same entity share a row; matches with several candidate entities are grouped and flagged as ambiguous',
+      },
+      { label: 'Ambiguous candidates in Select all', value: includeAmbiguous ? 'included' : 'not included' },
+      { label: 'Selected', value: `${hereSelected.toLocaleString()} here · ${selected.size.toLocaleString()} in all documents` },
+    ],
+    [activeTabInfo, deferredQuery, sort, visible.length, rows.length, includeAmbiguous, hereSelected, selected.size],
+  )
+  const paramsKey = JSON.stringify(viewParams)
+  useEffect(() => {
+    onViewParams?.(viewParams)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-sent only when the settings change
+  }, [paramsKey, onViewParams])
   const headerState: 'all' | 'some' | 'none' =
     targetKeys.length > 0 && targetSelected === targetKeys.length ? 'all' : targetSelected > 0 ? 'some' : 'none'
   const geneCount = useMemo(() => [...selected].filter((k) => isGene(parseRefKey(k))).length, [selected])

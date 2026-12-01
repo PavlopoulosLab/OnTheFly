@@ -4,12 +4,14 @@
 import { useCallback, useMemo, useState } from 'react'
 import { CATEGORY_BY_KEY } from '../categories'
 import ScopeSwitch from '../components/ScopeSwitch'
+import RunParameters from '../params/RunParameters'
+import { docsInScope, runReport, scopeItem, type ParamItem } from '../params/runParams'
 import { effectiveScope as resolveScope, type EntityScope } from '../components/sheets'
 import { sectionsOf, targetName } from '../sections'
 import { groupEntities } from '../tables/grouping'
 import { buildRows, type EntityRow } from '../tables/rows'
 import { tabsFor, tabSlug, type TabId } from '../tables/tabs'
-import type { DocumentSection, LoadedDocument, ProteinInfo, SelectionProps } from '../types'
+import type { AppConfig, DocumentSection, LoadedDocument, Organism, ProteinInfo, SelectionProps } from '../types'
 import { BarChart, ChartCard, fmt, Heatmap, Tooltip, WordCloud, type TooltipState } from './charts'
 import DocumentSimilarity from './DocumentSimilarity'
 import { perGroup, rowKey, statsCsv, summarise, termTargetMatrix, topTerms, valueOf, type Measure } from './stats'
@@ -22,6 +24,8 @@ interface StatisticsProps extends SelectionProps {
   scope: EntityScope
   onScope: (scope: EntityScope) => void
   proteinInfo: Record<string, ProteinInfo>
+  organisms: Organism[]
+  config: AppConfig | null
 }
 
 const TOP_CHOICES = [10, 20, 30, 50]
@@ -37,7 +41,18 @@ const SHORT_GROUP: Record<string, string> = {
   Environments: 'Environment',
 }
 
-export default function Statistics({ docs, activeDocId, activeSection, scope, onScope, proteinInfo, selected, onSelect }: StatisticsProps) {
+export default function Statistics({
+  docs,
+  activeDocId,
+  activeSection,
+  scope,
+  onScope,
+  proteinInfo,
+  selected,
+  onSelect,
+  organisms,
+  config,
+}: StatisticsProps) {
   const activeDoc = docs.find((d) => d.info.id === activeDocId)
   const eff = resolveScope(scope, docs.length, !!activeDoc, activeSection)
   const scopeDocId = eff === 'all' ? null : activeDocId
@@ -81,6 +96,8 @@ export default function Statistics({ docs, activeDocId, activeSection, scope, on
 
   const toggle = useCallback((key: string, on: boolean) => onSelect([key], on), [onSelect])
   const onDropped = useCallback((n: number) => setDropped(n), [])
+  const [similarityParams, setSimilarityParams] = useState<ParamItem[]>([])
+  const onSimilarityParams = useCallback((items: ParamItem[]) => setSimilarityParams(items), [])
 
   const anyAnnotating = docs.some((d) => d.status === 'annotating' || (d.status === 'ready' && !d.pageTexts))
   if (!docs.some((d) => d.annotation && d.pageTexts)) {
@@ -141,6 +158,21 @@ export default function Statistics({ docs, activeDocId, activeSection, scope, on
           docCount={docs.length}
         />
       </div>
+
+      <RunParameters
+        view="Statistics"
+        report={runReport(docsInScope(eff, docs, activeDoc), scopeSection, organisms, config, [
+          scopeItem(eff, activeDoc, scopeSection, docs.length),
+          { label: 'Category tab', value: tabLabel },
+          {
+            label: 'Most frequent terms',
+            value: `top ${top}, ranked by ${measureName}${canCountTargets ? '' : ' (documents/sheets count only across documents or sheets)'}`,
+          },
+          { label: 'Word cloud', value: 'up to 80 terms, sized by mentions' },
+          ...(multi ? [{ label: 'Terms shared by documents', value: 'up to 25 terms found in two or more documents/sheets' }] : []),
+          ...similarityParams,
+        ])}
+      />
 
       <dl className="st-tiles" aria-label={`Summary for ${scopeName}`}>
         <Tile label="Distinct entities" value={summary.entities} note="duplicates merged" />
@@ -298,7 +330,15 @@ export default function Statistics({ docs, activeDocId, activeSection, scope, on
         />
       </ChartCard>
 
-      <DocumentSimilarity rows={rows} docs={docs} selected={selected} onSelect={onSelect} setTip={setTip} fileScope={fileScope} />
+      <DocumentSimilarity
+        rows={rows}
+        docs={docs}
+        selected={selected}
+        onSelect={onSelect}
+        setTip={setTip}
+        fileScope={fileScope}
+        onParams={onSimilarityParams}
+      />
 
       {multi && matrix.targets.length > 1 && matrix.rows.length > 0 && (
         <ChartCard

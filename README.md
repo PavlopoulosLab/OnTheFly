@@ -56,6 +56,12 @@ document, or of many documents together, to [Flame 3.0](https://flame-enrich.org
   every change. Jaccard (shared distinct terms) or cosine (weighted by mentions); one heatmap for the ticked
   categories or one per category; documents in tab order or clustered so that similar documents sit together.
   Click a cell to list the terms two documents share and select them (e.g. the shared genes, to send to Flame).
+- **Parameters used, in every view**: the Document, Entities and Statistics views start with a *Parameters used*
+  box, refreshed after every annotation run: per document or sheet, how its text was obtained (PDF text layer,
+  LibreOffice, OCR), the organism, the entity types, when it was annotated and how long it took, and the results
+  (matches, distinct entities, ambiguous matches, warnings); the tagger and OnTheFly version; and the view's own
+  settings (scope, category tab, search, sorting, chart and similarity options). *Copy as text* copies it, e.g. for a
+  methods section.
 - **Light and dark mode**: light by default, with a header switch for Light / Dark / System (remembered per browser); every panel, table,
   popup, chart and heatmap has colours chosen for each theme, the dark theme shows a light-lettered logo, and
   document pages stay white like paper.

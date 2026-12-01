@@ -1,4 +1,7 @@
+import { useCallback, useState } from 'react'
 import QuickFlame from '../flame/QuickFlame'
+import RunParameters from '../params/RunParameters'
+import { docsInScope, runReport, scopeItem, type ParamItem } from '../params/runParams'
 import EntityTable from '../tables/EntityTable'
 import { hrefOf } from './route'
 import ScopeSwitch from './ScopeSwitch'
@@ -42,6 +45,9 @@ export default function EntityPanel({
   const scopeDocId = effectiveScope === 'all' ? null : activeDocId
   const scopeSection = effectiveScope === 'sheet' ? activeSection : null
   const anyAnnotating = docs.some((d) => d.status === 'annotating' || (d.status === 'ready' && !d.pageTexts))
+  const [tableParams, setTableParams] = useState<ParamItem[]>([])
+  const onViewParams = useCallback((items: ParamItem[]) => setTableParams(items), [])
+  const scopeDocs = docsInScope(effectiveScope, docs, activeDoc)
 
   return (
     <div className="entity-panel-inner">
@@ -70,6 +76,15 @@ export default function EntityPanel({
         </div>
       ) : (
         <>
+          {scopeDocs.length > 0 && (
+            <RunParameters
+              view="Entities"
+              report={runReport(scopeDocs, scopeSection, organisms, config, [
+                scopeItem(effectiveScope, activeDoc, scopeSection, docs.length),
+                ...tableParams,
+              ])}
+            />
+          )}
           {effectiveScope !== 'all' && activeDoc && !activeDoc.annotation ? (
             <div className="empty-state compact">
               <p>
@@ -90,6 +105,7 @@ export default function EntityPanel({
               onFocusMention={onFocusMention}
               selected={selected}
               onSelect={onSelect}
+              onViewParams={onViewParams}
             />
           )}
           {effectiveScope !== 'all' && activeDoc?.annotation ? (
