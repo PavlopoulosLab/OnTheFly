@@ -134,6 +134,35 @@ export function selectedGenesOf(target: FlameTarget, selected: ReadonlySet<RefKe
   return target.geneKeys.filter((k) => selected.has(k))
 }
 
+/** Which genes a list holds: the user's selection, or every gene recognised unambiguously in the target. */
+export type GeneSource = 'selected' | 'recognised'
+
+const unambiguousCache = new WeakMap<object, ReadonlySet<RefKey>>()
+
+/** Genes a document names unambiguously (a match with exactly one candidate, a gene/protein). */
+function unambiguousGenes(doc: LoadedDocument): ReadonlySet<RefKey> {
+  const entities = doc.annotation?.entities
+  if (!entities) return new Set()
+  let set = unambiguousCache.get(entities)
+  if (!set) {
+    const keys = new Set<RefKey>()
+    for (const refs of Object.values(entities)) if (refs.length === 1 && isGene(refs[0])) keys.add(refKey(refs[0]))
+    unambiguousCache.set(entities, (set = keys))
+  }
+  return set
+}
+
+/** Genes recognised unambiguously in a target (as the per-document "Send to Flame" sends when nothing is selected). */
+export function recognisedGenesOf(target: FlameTarget): RefKey[] {
+  const ok = unambiguousGenes(target.doc)
+  return target.geneKeys.filter((k) => ok.has(k))
+}
+
+/** The genes a target contributes under a gene source. */
+export function genesOfTarget(target: FlameTarget, source: GeneSource, selected: ReadonlySet<RefKey>): RefKey[] {
+  return source === 'recognised' ? recognisedGenesOf(target) : selectedGenesOf(target, selected)
+}
+
 /**
  * Organism to tick by default: the one whose targets hold the most selected genes, then the one with the
  * most targets, then the first. Undefined when there are no targets.
@@ -201,23 +230,26 @@ export interface FlamePlan {
 
 /**
  * Builds the lists of one Flame request from the ticked targets. A target counts only when it holds at
- * least one selected gene. Gene ids are the tagger identifiers (Ensembl/STRING protein ids).
+ * least one gene of the chosen source (selected genes, or all recognised genes). Gene ids are the tagger
+ * identifiers (Ensembl/STRING protein ids).
  */
 export function planFlameLists(
   targets: FlameTarget[],
   selected: ReadonlySet<RefKey>,
   tickedIds: ReadonlySet<string>,
   mode: ListMode,
+  source: GeneSource = 'selected',
 ): FlamePlan {
   const perTarget = targets
     .filter((t) => tickedIds.has(t.id))
-    .map((t) => ({ target: t, genes: selectedGenesOf(t, selected) }))
+    .map((t) => ({ target: t, genes: genesOfTarget(t, source, selected) }))
     .filter((x) => x.genes.length > 0)
   const ticked = perTarget.map((x) => x.target)
   const taxids = [...new Set(ticked.map((t) => t.taxid))]
   const genes = [...new Set(perTarget.flatMap((x) => x.genes))]
   const sent = new Set(genes)
-  const notSent = [...selected].filter((k) => isGene(parseRefKey(k)) && !sent.has(k))
+  // Selected genes left out (only meaningful when the lists hold the selection).
+  const notSent = source === 'selected' ? [...selected].filter((k) => isGene(parseRefKey(k)) && !sent.has(k)) : []
 
   const idsOf = (keys: RefKey[]) => keys.map((k) => parseRefKey(k).id)
   let lists: PlannedList[]

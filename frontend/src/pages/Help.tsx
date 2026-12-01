@@ -435,10 +435,15 @@ export default function Help({ config, organisms, examples }: HelpProps) {
         </h3>
         <p>Combining lists from several files is a separate page, opened with <em>Flame lists</em> in the header.</p>
         <ol>
-          <li>Select the genes/proteins you are interested in, in as many documents and sheets as you like.</li>
+          <li>
+            Under <em>Genes to send</em>, choose <em>Selected genes</em> (the genes/proteins you selected in the tables,
+            hover cards or charts) or <em>All recognised genes</em> (every gene recognised unambiguously in each
+            document). With nothing selected, all recognised genes are used.
+          </li>
           <li>
             On the <a href={hrefOf('flame')}>Flame lists</a> page every annotated document (and every sheet of a
-            workbook) is listed with the number of selected genes it contains.{' '}
+            workbook) is listed with the number of genes it would send; a document without any shows a short
+            message explaining why when you tick it.{' '}
             <strong>Tick one or many</strong> of them, or use <em>Select all</em> / <em>Select none</em>.
           </li>
           <li>

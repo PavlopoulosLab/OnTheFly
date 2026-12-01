@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ApiError, sendToFlame } from '../api'
 import type { AppConfig, FlameResponse, LoadedDocument, Organism, ProteinInfo, RefKey } from '../types'
 import { parseRefKey } from '../types'
-import type { FlamePlan, FlameTarget, ListMode, TargetDocument } from './lists'
+import type { FlamePlan, FlameTarget, GeneSource, ListMode, TargetDocument } from './lists'
 import {
   FLAME_MAX_IDS_PER_LIST,
   FLAME_MAX_LISTS,
@@ -14,9 +14,9 @@ import {
   defaultOrganism,
   flameRequestLists,
   flameTargets,
+  genesOfTarget,
   groupByOrganism,
   planFlameLists,
-  selectedGenesOf,
 } from './lists'
 import './flame.css'
 import { FLAME_LOGO, writeWaitingPage } from './shared'
@@ -50,9 +50,14 @@ interface Blocker {
 }
 
 /** Why the current plan cannot be sent, or null when it can. */
-function blockerOf(plan: FlamePlan, anyGeneSelected: boolean, organisms: Organism[]): Blocker | null {
-  if (!anyGeneSelected) return { kind: 'hint', text: 'Select genes/proteins in the entity table first.' }
-  if (plan.ticked.length === 0) return { kind: 'hint', text: 'Tick at least one document or sheet that contains selected genes.' }
+function blockerOf(plan: FlamePlan, source: GeneSource, anyGeneSelected: boolean, organisms: Organism[]): Blocker | null {
+  if (source === 'selected' && !anyGeneSelected)
+    return { kind: 'hint', text: 'Select genes/proteins in the entity table first, or choose “All recognised genes”.' }
+  if (plan.ticked.length === 0)
+    return {
+      kind: 'hint',
+      text: source === 'selected' ? 'Tick at least one document or sheet that contains selected genes.' : 'Tick at least one document or sheet.',
+    }
   if (plan.taxid === undefined) {
     const names = plan.taxids.map((t) => organismLabel(t, organisms)).join(', ')
     return {
@@ -93,15 +98,29 @@ export default function SendToFlame({ docs, selected, proteinInfo, organisms, co
   const groups = useMemo(() => groupByOrganism(documents), [documents])
 
   const [mode, setMode] = useState<ListMode>('perTarget')
+  /** Genes to send; null follows the default: the selection if any gene is selected, else all recognised genes. */
+  const [sourceChoice, setSourceChoice] = useState<GeneSource | null>(null)
   /** Ticks the user set explicitly; other targets follow the default (ticked when of the default organism). */
   const [ticks, setTicks] = useState<Record<string, boolean>>({})
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<FlameResponse | null>(null)
+  /** Explanation shown when a click cannot tick anything (e.g. a document without genes to send). */
+  const [notice, setNotice] = useState<string | null>(null)
+  useEffect(() => {
+    if (!notice) return
+    const timer = window.setTimeout(() => setNotice(null), 12000)
+    return () => window.clearTimeout(timer)
+  }, [notice])
 
+  const anyGeneSelected = useMemo(() => [...selected].some((k) => parseRefKey(k).type > 0), [selected])
+  const source: GeneSource = sourceChoice ?? (anyGeneSelected ? 'selected' : 'recognised')
   const defaultTaxid = useMemo(() => defaultOrganism(targets, selected), [targets, selected])
   const isTicked = (t: FlameTarget) => ticks[t.id] ?? t.taxid === defaultTaxid
-  const counts = useMemo(() => new Map(targets.map((t) => [t.id, selectedGenesOf(t, selected)])), [targets, selected])
+  const counts = useMemo(
+    () => new Map(targets.map((t) => [t.id, genesOfTarget(t, source, selected)])),
+    [targets, source, selected],
+  )
   const genesIn = (t: FlameTarget) => counts.get(t.id) ?? []
   const enabled = (t: FlameTarget) => genesIn(t).length > 0
   const on = (t: FlameTarget) => enabled(t) && isTicked(t)
@@ -110,21 +129,24 @@ export default function SendToFlame({ docs, selected, proteinInfo, organisms, co
     () => new Set(targets.filter((t) => (ticks[t.id] ?? t.taxid === defaultTaxid) && (counts.get(t.id)?.length ?? 0) > 0).map((t) => t.id)),
     [targets, ticks, defaultTaxid, counts],
   )
-  const plan = useMemo(() => planFlameLists(targets, selected, tickedIds, mode), [targets, selected, tickedIds, mode])
+  const plan = useMemo(
+    () => planFlameLists(targets, selected, tickedIds, mode, source),
+    [targets, selected, tickedIds, mode, source],
+  )
   const requestLists = useMemo(() => flameRequestLists(plan), [plan])
 
   // A different selection, set of ticked documents/sheets or list mode makes the previous result out of date.
   const signature = useMemo(
-    () => JSON.stringify([mode, plan.taxid ?? null, [...tickedIds], requestLists]),
-    [mode, plan.taxid, tickedIds, requestLists],
+    () => JSON.stringify([mode, source, plan.taxid ?? null, [...tickedIds], requestLists]),
+    [mode, source, plan.taxid, tickedIds, requestLists],
   )
   useEffect(() => {
     setResult(null)
     setError(null)
   }, [signature])
 
-  const anyGeneSelected = useMemo(() => [...selected].some((k) => parseRefKey(k).type > 0), [selected])
-  const blocker = blockerOf(plan, anyGeneSelected, organisms)
+  const blocker = blockerOf(plan, source, anyGeneSelected, organisms)
+  const geneWord = source === 'selected' ? 'selected' : 'recognised' 
 
   const setTick = (ids: string[], value: boolean) =>
     setTicks((prev) => {
@@ -132,7 +154,25 @@ export default function SendToFlame({ docs, selected, proteinInfo, organisms, co
       for (const id of ids) next[id] = value
       return next
     })
-  const selectAll = () => setTick(targets.map((t) => t.id), true)
+  /** Why a document/sheet cannot be ticked under the current gene source. */
+  const whyEmpty = (name: string) =>
+    source === 'selected'
+      ? anyGeneSelected
+        ? `“${name}” contains none of the genes you selected, so it has nothing to send. Select genes of this document in its Entities tab, or choose “All recognised genes” above to send every gene found in it.`
+        : `No genes are selected yet. Select genes/proteins in the Entities tab (tick rows, or click genes in the document or the charts), or choose “All recognised genes” above to send every gene found in each document.`
+      : `No gene or protein was recognised unambiguously in “${name}”, so there is nothing to send from it. Check its organism (Change organism…) or its Entities tab.`
+  const selectAll = () => {
+    if (!targets.some(enabled)) {
+      setNotice(
+        source === 'selected' && !anyGeneSelected
+          ? whyEmpty('')
+          : 'None of the documents/sheets has genes to send. Choose “All recognised genes” above, or select genes in the Entities tab.',
+      )
+      return
+    }
+    setNotice(null)
+    setTick(targets.map((t) => t.id), true)
+  }
   const selectNone = () => setTick(targets.map((t) => t.id), false)
   /** Ticks every document/sheet of one organism and unticks the others. */
   const selectOnly = (taxid: number) => setTicks(Object.fromEntries(targets.map((t) => [t.id, t.taxid === taxid])))
@@ -210,14 +250,21 @@ export default function SendToFlame({ docs, selected, proteinInfo, organisms, co
     const isEnabled = genes.length > 0
     return (
       <li key={t.id} className={isEnabled ? 'fl-target' : 'fl-target fl-target-off'}>
-        <label title={isEnabled ? t.name : `${t.name}: no selected genes`}>
+        <label title={isEnabled ? t.name : `${t.name}: no ${geneWord} genes`}>
           <input
             type="checkbox"
             checked={on(t)}
-            disabled={!isEnabled}
+            aria-disabled={!isEnabled}
             aria-label={t.name}
             data-target={t.id}
-            onChange={(e) => setTick([t.id], e.target.checked)}
+            onChange={(e) => {
+              if (!isEnabled) {
+                setNotice(whyEmpty(t.name))
+                return
+              }
+              setNotice(null)
+              setTick([t.id], e.target.checked)
+            }}
           />
           <span className="fl-target-name">{label}</span>
           {countBadge(genes.length)}
@@ -239,18 +286,23 @@ export default function SendToFlame({ docs, selected, proteinInfo, organisms, co
           <input
             type="checkbox"
             checked={allOn}
-            disabled={sheetsEnabled.length === 0}
+            aria-disabled={sheetsEnabled.length === 0}
             aria-label={`${d.doc.info.name} (all sheets)`}
             data-workbook={d.doc.info.id}
             ref={(el) => {
               if (el) el.indeterminate = someOn && !allOn
             }}
-            onChange={() =>
+            onChange={() => {
+              if (sheetsEnabled.length === 0) {
+                setNotice(whyEmpty(d.doc.info.name))
+                return
+              }
+              setNotice(null)
               setTick(
                 d.targets.map((t) => t.id),
                 !allOn,
               )
-            }
+            }}
           />
           <span className="fl-target-name">{d.doc.info.name}</span>
           <span className="fl-muted fl-sheets">{plural(d.targets.length, 'sheet', 'sheets')}</span>
@@ -287,8 +339,44 @@ export default function SendToFlame({ docs, selected, proteinInfo, organisms, co
         </p>
       )}
 
+      <fieldset className="fl-mode" disabled={sending}>
+        <legend>Genes to send</legend>
+        <label>
+          <input
+            type="radio"
+            name="fl-source"
+            checked={source === 'selected'}
+            onChange={() => setSourceChoice('selected')}
+          />
+          Selected genes{' '}
+          <span className="fl-muted">
+            ({anyGeneSelected ? 'the genes you selected in the tables, hover cards or charts' : 'none selected yet'})
+          </span>
+        </label>
+        <label>
+          <input
+            type="radio"
+            name="fl-source"
+            checked={source === 'recognised'}
+            onChange={() => setSourceChoice('recognised')}
+          />
+          All recognised genes <span className="fl-muted">(every gene/protein recognised unambiguously in each document)</span>
+        </label>
+      </fieldset>
+
       <fieldset className="fl-targets" disabled={sending}>
         <legend>Documents and sheets</legend>
+        {notice && (
+          <div className="fl-notice" role="alert">
+            <span className="fl-notice-icon" aria-hidden="true">
+              i
+            </span>
+            <p>{notice}</p>
+            <button type="button" className="fl-notice-close" aria-label="Close this message" onClick={() => setNotice(null)}>
+              ×
+            </button>
+          </div>
+        )}
         <div className="fl-bulk">
           {!multiOrganism && (
             <button type="button" className="fl-link" onClick={selectAll}>
@@ -324,16 +412,16 @@ export default function SendToFlame({ docs, selected, proteinInfo, organisms, co
         <legend>Gene lists</legend>
         <label>
           <input type="radio" name="fl-mode" checked={mode === 'perTarget'} onChange={() => setMode('perTarget')} />
-          One list per ticked document/sheet <span className="fl-muted">(named after it; only the selected genes found there)</span>
+          One list per ticked document/sheet <span className="fl-muted">(named after it; only the {geneWord} genes found there)</span>
         </label>
         <label>
           <input type="radio" name="fl-mode" checked={mode === 'merged'} onChange={() => setMode('merged')} />
-          One merged list <span className="fl-muted">(all selected genes of the ticked documents/sheets, without duplicates)</span>
+          One merged list <span className="fl-muted">(all {geneWord} genes of the ticked documents/sheets, without duplicates)</span>
         </label>
       </fieldset>
 
       <p className="fl-line fl-summary" aria-live="polite">
-        <strong>{fmt(plan.genes.length)}</strong> selected {plan.genes.length === 1 ? 'gene/protein' : 'genes/proteins'} from{' '}
+        <strong>{fmt(plan.genes.length)}</strong> {geneWord} {plan.genes.length === 1 ? 'gene/protein' : 'genes/proteins'} from{' '}
         {plural(plan.ticked.length, 'document/sheet', 'documents/sheets')}
         {plan.taxid !== undefined && (
           <>

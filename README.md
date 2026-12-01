@@ -102,10 +102,11 @@ none is selected, all genes/proteins recognised there unambiguously. The Flame w
 
 Combining lists from several files is a separate page, **Flame lists** in the header (`/#/flame`):
 
-1. Select genes/proteins in the tables or in the hover cards (only genes/proteins are sent).
+1. Choose the genes to send: the genes/proteins you **selected** in the tables or hover cards, or **all recognised
+   genes** of each document (used automatically when nothing is selected). Only genes/proteins are sent.
 2. On the Flame lists page every annotated document is listed, and for a workbook each of its worksheets, with
-   the number of selected genes it contains. Tick one, several or all of them.
-3. Choose **one list per document/sheet** (named `file` or `file › sheet`, containing the selected genes that occur
+   the number of genes it would send. Tick one, several or all of them; ticking one without genes shows why.
+3. Choose **one list per document/sheet** (named `file` or `file › sheet`, containing the chosen genes that occur
    there) or **one merged list** (all selected genes of the ticked documents, without duplicates).
 4. Click send. OnTheFly makes a single call to Flame, which creates one workspace holding all lists; Flame resolves
    the identifiers itself.

@@ -311,3 +311,69 @@
   font-size: 0.875rem;
   color: var(--muted, #5f6b7a);
 }
+
+/* Explanation popup in the documents box (e.g. why a document cannot be ticked). */
+.fl-targets {
+  position: relative;
+}
+.fl-notice {
+  position: absolute;
+  z-index: 5;
+  top: 28px;
+  left: 8px;
+  right: 8px;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--accent, #1f6feb);
+  border-radius: 8px;
+  background: var(--surface, #fff);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  color: var(--text, #1c2430);
+  font-size: 0.88rem;
+  line-height: 1.45;
+  animation: fl-notice-in 0.15s ease-out;
+}
+.fl-notice p {
+  flex: 1;
+  margin: 0;
+}
+.fl-notice-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--accent, #1f6feb);
+  color: #fff;
+  font-weight: 700;
+  font-style: italic;
+  font-family: Georgia, serif;
+  font-size: 0.8rem;
+}
+.fl-notice-close {
+  flex: none;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--muted, #5f6b7a);
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.fl-notice-close:hover {
+  color: var(--text, #1c2430);
+}
+@keyframes fl-notice-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fl-notice {
+    animation: none;
+  }
+}

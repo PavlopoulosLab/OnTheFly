@@ -61,6 +61,9 @@ const box = (id: string) => container.querySelector<HTMLInputElement>(`input[dat
 const workbookBox = (id: string) => container.querySelector<HTMLInputElement>(`input[data-workbook="${id}"]`)!
 const button = (text: string) => [...container.querySelectorAll<HTMLButtonElement>('button')].find((x) => x.textContent === text)!
 const flush = () => act(async () => {})
+/** Radio buttons: list mode (perTarget / merged) and gene source (selected / recognised). */
+const radio = (name: 'fl-mode' | 'fl-source', i: number) => container.querySelectorAll<HTMLInputElement>(`input[name=${name}]`)[i]
+const notice = () => container.querySelector('.fl-notice')?.textContent ?? ''
 const render = (docs: LoadedDocument[], selected: Set<string>, orgs = organisms) =>
   act(() => root.render(<SendToFlame docs={docs} selected={selected} proteinInfo={{}} organisms={orgs} config={config} />))
 const fakeTab = () => ({ closed: false, opener: {}, location: { href: '' }, close: vi.fn(), document: document.implementation.createHTMLDocument() })
@@ -72,8 +75,30 @@ describe('SendToFlame', () => {
     expect(container.querySelector('img.fl-send-icon')!.getAttribute('src')).toBe('/flame-logo-small.png')
     expect(container.textContent).toContain('Flame 3.0')
     expect(container.textContent).toContain('performs the functional enrichment')
+  })
+
+  it('sends all recognised genes when nothing is selected, and explains the "selected" choice', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null)
+    sendMock.mockResolvedValue({ url: 'https://flame-enrich.org/w/x', workspace: 'x', lists: [] })
+    render([a, b], new Set())
+    expect(radio('fl-source', 1).checked).toBe(true) // all recognised genes
+    expect(box('a').checked && box('b').checked).toBe(true)
+    expect(sendButton().disabled).toBe(false)
+    act(() => sendButton().click())
+    await flush()
+    // Only unambiguous genes: COX-2 (two candidates) is left out.
+    expect(sendMock.mock.calls[0][0].lists).toEqual([
+      { name: 'one.pdf', genes: [TP53.id] },
+      { name: 'two.pdf', genes: [TP53.id] },
+    ])
+
+    act(() => radio('fl-source', 0).click()) // selected genes, but none is selected
     expect(sendButton().disabled).toBe(true)
     expect(container.querySelector('.fl-reason')!.textContent).toContain('Select genes/proteins')
+    act(() => box('a').click())
+    expect(notice()).toContain('No genes are selected yet')
+    act(() => container.querySelector<HTMLButtonElement>('.fl-notice-close')!.click())
+    expect(container.querySelector('.fl-notice')).toBeNull()
   })
 
   it('lists every document with its selected-gene count and disables those without selected genes', () => {
@@ -81,10 +106,15 @@ describe('SendToFlame', () => {
     expect(box('a').checked).toBe(true)
     expect(box('a').disabled).toBe(false)
     expect(box('a').closest('li')!.textContent).toContain('1 gene')
-    expect(box('b').disabled).toBe(true)
+    expect(box('b').getAttribute('aria-disabled')).toBe('true')
     expect(box('b').checked).toBe(false)
     expect(box('b').closest('li')!.textContent).toContain('0 genes')
-    expect(workbookBox('w').disabled).toBe(true)
+    expect(workbookBox('w').getAttribute('aria-disabled')).toBe('true')
+    // Ticking a document without selected genes explains why instead of doing nothing.
+    act(() => box('b').click())
+    expect(box('b').checked).toBe(false)
+    expect(notice()).toContain('“two.pdf” contains none of the genes you selected')
+    expect(notice()).toContain('All recognised genes')
   })
 
   it('sends one list per ticked document in ONE call and opens the workspace in the pre-opened tab', async () => {
@@ -115,7 +145,7 @@ describe('SendToFlame', () => {
     sendMock.mockResolvedValue({ url: 'https://flame-enrich.org/w/x', workspace: 'x', lists: [] })
     render([book, b], new Set([refKey(TP53), refKey(PTGS2)]))
     expect(box('w#0').getAttribute('aria-label')).toBe('book.xlsx › Up')
-    expect(box('w#2').disabled).toBe(true) // the empty sheet
+    expect(box('w#2').getAttribute('aria-disabled')).toBe('true') // the empty sheet
     expect(workbookBox('w').checked).toBe(true)
 
     act(() => box('w#0').click())
@@ -151,7 +181,7 @@ describe('SendToFlame', () => {
     act(() => button('Select all').click())
     expect(box('a').checked && box('b').checked).toBe(true)
 
-    act(() => container.querySelectorAll<HTMLInputElement>('input[type=radio]')[1].click())
+    act(() => radio('fl-mode', 1).click())
     expect(sendButton().textContent).toContain('Send merged list')
     act(() => sendButton().click())
     await flush()
@@ -173,7 +203,7 @@ describe('SendToFlame', () => {
     act(() => sendButton().click())
     await flush()
     expect(container.querySelector('.fl-result')).not.toBeNull()
-    act(() => container.querySelectorAll<HTMLInputElement>('input[type=radio]')[1].click())
+    act(() => radio('fl-mode', 1).click())
     expect(container.querySelector('.fl-result')).toBeNull()
 
     act(() => sendButton().click())
@@ -228,7 +258,7 @@ describe('SendToFlame', () => {
     render(docs, new Set([refKey(TP53)]))
     expect(sendButton().disabled).toBe(true)
     expect(container.querySelector('.fl-warn')!.textContent).toContain('at most 10 lists')
-    act(() => container.querySelectorAll<HTMLInputElement>('input[type=radio]')[1].click())
+    act(() => radio('fl-mode', 1).click())
     expect(sendButton().disabled).toBe(false)
   })
 })

@@ -34,8 +34,9 @@ export default function FlameLists({ docs, selected, proteinInfo, organisms, con
         <section className="doc-section">
           <SendToFlame docs={docs} selected={selected} proteinInfo={proteinInfo} organisms={organisms} config={config} />
           <p className="muted">
-            Lists hold the genes you selected (in the tables, hover cards or charts) that occur in each ticked
-            document/sheet. <a href={hrefOf('annotate')}>Back to the documents</a>.
+            Lists hold either the genes you selected (in the tables, hover cards or charts) or all genes recognised
+            in each ticked document/sheet, as chosen under <em>Genes to send</em>.{' '}
+            <a href={hrefOf('annotate')}>Back to the documents</a>.
           </p>
         </section>
       )}
