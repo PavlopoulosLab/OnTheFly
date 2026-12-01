@@ -13,6 +13,8 @@ open one of the bundled examples; read each document in its original layout with
 highlighted; collect the genes, proteins, chemicals and other terms in sortable tables; and send the genes of a
 document, or of many documents together, to [Flame 3.0](https://flame-enrich.org) for functional enrichment.
 
+- **A home page** (`/`, `#/home`) introduces OnTheFly: what it finds, the main features, three steps, one-click
+  example cards and the hand-off to Flame 3.0; *Annotate* in the menu opens the workspace.
 - **Upload, paste or try an example**: PDF, Office documents, spreadsheets, flat text, images, PostScript and XML
   files, or pasted text (see [Supported formats and limits](#supported-formats-and-limits)). Thirteen
   [example files](#example-files) open with one click, from the start screen (grouped by file type) or from the

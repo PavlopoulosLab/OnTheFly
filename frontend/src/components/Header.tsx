@@ -23,7 +23,7 @@ const PREF_ICON: Record<ThemePref, string> = { system: '◐', light: '☀', dark
 export default function Header({ route, flameUrl = DEFAULT_FLAME_URL, theme, themePref, onThemePref }: HeaderProps) {
   return (
     <header className="site-header">
-      <a className="brand" href={hrefOf('annotate')} aria-label="OnTheFly home">
+      <a className="brand" href={hrefOf('home')} aria-label="OnTheFly home">
         <img className="brand-logo" src={asset(theme === 'dark' ? 'logo-dark.svg' : 'logo.svg')} alt="OnTheFly" width={255} height={56} />
       </a>
       <nav className="site-nav" aria-label="Main">

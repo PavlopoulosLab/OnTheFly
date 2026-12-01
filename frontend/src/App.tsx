@@ -47,6 +47,7 @@ import { ThemeContext, useThemeState } from './theme'
 import About from './pages/About'
 import FlameLists from './pages/FlameLists'
 import Help from './pages/Help'
+import Home from './pages/Home'
 import { sectionsOf } from './sections'
 import { groupEntities, type Mention } from './tables/grouping'
 import type {
@@ -813,6 +814,7 @@ export default function App() {
         {route === 'flame' && (
           <FlameLists docs={docs} selected={selected} proteinInfo={proteinInfo} organisms={organisms} config={config} />
         )}
+        {route === 'home' && <Home config={config} organisms={organisms} examples={examples} />}
         {route === 'help' && <Help config={config} organisms={organisms} examples={examples} />}
         {route === 'about' && <About config={config} />}
       </main>

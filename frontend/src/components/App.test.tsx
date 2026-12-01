@@ -170,7 +170,7 @@ beforeEach(async () => {
   // Not implemented by jsdom.
   Element.prototype.scrollIntoView = vi.fn()
   window.scrollTo = vi.fn() as typeof window.scrollTo
-  window.history.replaceState(null, '', '/')
+  window.history.replaceState(null, '', '/#/annotate')
   autoConfirmOrganism = true
   vi.clearAllMocks()
   viewerMounts.clear()
@@ -227,7 +227,7 @@ describe('App', () => {
     const logo = $<HTMLImageElement>('.brand-logo')!
     expect(logo.getAttribute('src')).toMatch(/logo\.svg$/)
     expect(logo.alt).toBe('OnTheFly')
-    expect($$('.site-nav a').map((a) => a.textContent)).toEqual(['Annotate', 'Flame lists', 'Help', 'About'])
+    expect($$('.site-nav a').map((a) => a.textContent)).toEqual(['Home', 'Annotate', 'Flame lists', 'Help', 'About'])
     expect($<HTMLAnchorElement>('.flame-link')!.href).toBe('https://flame-enrich.org/')
     expect(container.textContent).toContain('Find genes, chemicals, diseases and more')
   })
@@ -352,6 +352,16 @@ describe('App', () => {
     expect(text).toContain('NCBI taxonomy 9606')
     expect(text).toContain('JensenLab tagger')
     expect(boxes[1].textContent).toContain('Scope')
+  })
+
+  it('opens on the home page, whose buttons lead to an example and to the annotation page', async () => {
+    await remountAt('/')
+    expect(container.textContent).toContain('Read the paper.')
+    expect($('.home')).not.toBeNull()
+    const links = $$('.hm-cta a').map((a) => a.getAttribute('href'))
+    expect(links).toContain('#/annotate')
+    expect(links.some((h) => h?.startsWith('#/annotate?example='))).toBe(true)
+    expect($<HTMLAnchorElement>('.brand')!.getAttribute('href')).toBe('#/home')
   })
 
   it('has a separate Flame lists page for combining several documents, and a per-document Flame button', async () => {

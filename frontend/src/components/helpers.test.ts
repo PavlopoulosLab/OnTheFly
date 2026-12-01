@@ -72,12 +72,14 @@ describe('validateFiles', () => {
 })
 
 describe('parseHash', () => {
-  it('maps hashes to routes, defaulting to annotate', () => {
-    expect(parseHash('')).toBe('annotate')
+  it('maps hashes to routes, defaulting to the home page', () => {
+    expect(parseHash('')).toBe('home')
+    expect(parseHash('#/home')).toBe('home')
+    expect(parseHash('#/annotate')).toBe('annotate')
     expect(parseHash('#/help')).toBe('help')
     expect(parseHash('#/About')).toBe('about')
     expect(parseHash('#help')).toBe('help')
-    expect(parseHash('#/unknown')).toBe('annotate')
+    expect(parseHash('#/unknown')).toBe('home')
     expect(parseHash('#/annotate?example=a.pdf')).toBe('annotate')
     expect(parseHash('#/help?x=1')).toBe('help')
   })
