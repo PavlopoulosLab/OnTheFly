@@ -96,8 +96,8 @@ active sheet. Mentions know their page, so they map to a sheet.
 
 Every document has its own organism (`LoadedDocument.organism`, an NCBI taxonomy id), asked for in a dialog
 (`OrganismDialog.tsx`) before files, pasted text or examples are added: one organism for all of them, or one
-each. The organism selector in the sidebar is only the default for new documents. "Change organism and annotate
-again" (under the document tabs and in the document list) sets a document's organism and re-annotates that
+each. The organism selector in the sidebar is only the default for new documents. "Change organism…"
+(next to the view tabs, and in the document list) sets a document's organism and re-annotates that
 document only; `docState.organismOf` gives the organism a document is annotated with.
 
 ## Sending to Flame

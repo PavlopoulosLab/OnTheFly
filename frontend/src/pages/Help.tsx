@@ -130,7 +130,8 @@ export default function Help({ config, organisms, examples }: HelpProps) {
           </li>
           <li>
             <strong>Add documents</strong>: drag files onto the upload area or click <em>Choose files…</em>, paste text
-            and click <em>Add text</em>, or open the <em>Examples</em> menu and click an example (try{' '}
+            and click <em>Add text</em>, or click an example: on the start screen (<em>Try an example</em>, by file type)
+            or in the <em>Examples</em> list on the left (try{' '}
             <a href={exampleHref('excel_multi_sheet.xlsx')}>the Excel example with several sheets</a>). Each file
             becomes a document with its own tab. The document list shows the progress of each file; if the server cannot
             convert a file, it shows why.
@@ -145,8 +146,9 @@ export default function Help({ config, organisms, examples }: HelpProps) {
             the organism under <em>Annotation options</em> is only the one proposed for new documents.
           </li>
           <li>
-            <strong>Change a document's organism</strong> at any time with <em>Change organism and annotate again</em>,
-            under the document tabs (or <em>Change</em> next to the organism in the document list). Only that document
+            <strong>Change a document's organism</strong> at any time with <em>Change organism…</em>, at the right of
+            the <em>Document</em> / <em>Entities</em> / <em>Statistics</em> tabs (or <em>Change</em> next to the
+            organism in the document list). Only that document
             is annotated again.
           </li>
           <li>
@@ -158,6 +160,16 @@ export default function Help({ config, organisms, examples }: HelpProps) {
             <strong>Read the document</strong>: switch between documents with the tabs above the viewer, and between
             the sheets of a spreadsheet with the sheet tabs below them. Highlights are coloured by entity type; hover
             over one for details and database links.
+          </li>
+          <li>
+            <strong>Make room for the document.</strong> Drag the divider between the left panel and the document to
+            make the panel narrower or wider (double-click it to reset), or click <strong>«</strong> on the divider to
+            hide the left panel completely and <strong>»</strong> to bring it back. Zoom the pages with{' '}
+            <em>−</em> / <em>+</em> / <em>Fit</em>, or hold <kbd>Ctrl</kbd> (<kbd>⌘</kbd> on a Mac) and turn the mouse
+            wheel, or pinch on a trackpad: the document zooms around the pointer. The browser remembers the panel's
+            width and whether it is hidden. <em>Full screen</em> (at the right of the <em>Document</em> /{' '}
+            <em>Entities</em> / <em>Statistics</em> tabs) shows the document, the tables or the charts on the whole
+            screen; <kbd>Esc</kbd> returns.
           </li>
           <li>
             <strong>Review the entities</strong> in the <em>Entities</em> tab, next to the <em>Document</em> tab above the
@@ -189,7 +201,7 @@ export default function Help({ config, organisms, examples }: HelpProps) {
             organism, the entity types, when it was annotated and how long it took, and the results (matches, distinct
             entities, ambiguous matches, warnings); then the tagger and the OnTheFly version, and the settings of the
             view itself (scope, category tab, search and sorting, chart and heatmap options). <em>Copy as text</em>{' '}
-            copies it all, e.g. for the methods section of a paper. Click the heading to fold the box away.
+            copies it all, e.g. for the methods section of a paper. The box is closed at first: click it (or <em>Show</em>) to open it and <em>Hide</em> to close it again; each view remembers your choice.
           </li>
           <li>
             <strong>Light or dark?</strong> OnTheFly opens in the light theme. The button at the top right switches

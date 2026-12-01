@@ -4,21 +4,22 @@ import { useState } from 'react'
 import { reportText, type DocumentRun, type ParamItem, type RunReport } from './runParams'
 import './params.css'
 
-const OPEN_KEY = 'otf.params.open'
+// Closed by default (it would take room from the document); opened or closed per view, remembered per browser.
+const openKey = (view: string) => `otf.params.${view.toLowerCase()}.open`
 
-function readOpen(): boolean {
+function readOpen(view: string): boolean {
   try {
-    return localStorage.getItem(OPEN_KEY) !== '0'
+    return localStorage.getItem(openKey(view)) === '1'
   } catch {
-    return true
+    return false
   }
 }
 
-function saveOpen(open: boolean) {
+function saveOpen(view: string, open: boolean) {
   try {
-    localStorage.setItem(OPEN_KEY, open ? '1' : '0')
+    localStorage.setItem(openKey(view), open ? '1' : '0')
   } catch {
-    /* storage unavailable: the box simply opens next time */
+    /* storage unavailable: the box is simply closed next time */
   }
 }
 
@@ -54,7 +55,7 @@ interface RunParametersProps {
 }
 
 export default function RunParameters({ view, report }: RunParametersProps) {
-  const [open, setOpen] = useState(readOpen)
+  const [open, setOpen] = useState(() => readOpen(view))
   const [copied, setCopied] = useState<'ok' | 'failed' | null>(null)
   const { documents, common } = report
   const sharedOrganism = common.some((p) => p.label === 'Organism')
@@ -77,7 +78,7 @@ export default function RunParameters({ view, report }: RunParametersProps) {
       onToggle={(e) => {
         const now = (e.currentTarget as HTMLDetailsElement).open
         setOpen(now)
-        saveOpen(now)
+        saveOpen(view, now)
       }}
     >
       <summary>
@@ -85,6 +86,9 @@ export default function RunParameters({ view, report }: RunParametersProps) {
         <span className="rp-sub">
           {documents.length === 1 ? documents[0].organism : `${documents.length} documents`}
           {latest && <> · annotated {new Date(latest).toLocaleString()}</>}
+        </span>
+        <span className="rp-toggle" aria-hidden="true">
+          {open ? 'Hide' : 'Show'}
         </span>
       </summary>
       <div className="rp-body">

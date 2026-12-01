@@ -1,22 +1,22 @@
 /* Statistics tab. Text uses the app's text tokens; data marks use the blue ramp defined in charts.tsx. */
 .st-root {
   display: grid;
-  gap: 16px;
-  max-width: 1400px;
+  gap: 10px;
+  max-width: 1600px;
   width: 100%;
   margin: 0 auto;
-  padding: 16px 24px 32px;
+  padding: 8px 12px 16px;
 }
 
 /* Summary figures */
 .st-tiles {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 10px;
+  gap: 6px;
   margin: 0;
 }
 .st-tile {
-  padding: 12px 14px;
+  padding: 6px 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface);
@@ -48,7 +48,7 @@
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface);
-  padding: 12px 14px 14px;
+  padding: 8px 10px 10px;
   min-width: 0;
 }
 .st-card-head {

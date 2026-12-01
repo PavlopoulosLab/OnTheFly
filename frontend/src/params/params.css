@@ -1,10 +1,10 @@
 /* "Parameters used" box at the top of the Document, Entities and Statistics views. */
 .rp {
-  margin: 8px 16px;
+  margin: 4px 8px;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--surface-2);
-  font-size: 0.8125rem;
+  font-size: 0.78rem;
   color: var(--text-2);
 }
 
@@ -13,13 +13,23 @@
   flex-wrap: wrap;
   align-items: baseline;
   gap: 4px 10px;
-  padding: 6px 10px;
+  padding: 2px 8px;
   cursor: pointer;
   list-style-position: inside;
 }
 
 .rp > summary::marker {
   color: var(--muted);
+}
+
+.rp-toggle {
+  margin-left: auto;
+  color: var(--link);
+  font-weight: 500;
+}
+
+.rp > summary:hover .rp-toggle {
+  text-decoration: underline;
 }
 
 .rp-title {
@@ -36,6 +46,33 @@
 .rp-body {
   padding: 2px 10px 10px;
   border-top: 1px solid var(--divider);
+}
+
+/* In the Document view the box never takes height from the viewer: closed it is one line, and opened it drops
+   down over the document (scrolling inside) until Hide is clicked. */
+.view-pane-document > .rp {
+  position: relative;
+  z-index: 20;
+  flex-shrink: 0;
+}
+
+.view-pane-document > .rp[open] {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.view-pane-document > .rp > .rp-body {
+  position: absolute;
+  top: 100%;
+  left: -1px;
+  right: -1px;
+  max-height: min(60vh, 520px);
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-top: none;
+  border-radius: 0 0 6px 6px;
+  background: var(--surface-2);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18);
 }
 
 .rp-list {

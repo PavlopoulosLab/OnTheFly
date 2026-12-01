@@ -339,3 +339,19 @@ describe('sheets', () => {
     expect(countsByCategory(workbook, sections[1]).get('protein')).toBeUndefined()
   })
 })
+
+describe('short example labels on the start screen', () => {
+  it('shortens the catalogue labels', async () => {
+    const { shortExampleLabel } = await import('./WelcomePanel')
+    expect(shortExampleLabel('MS Word (*.docx) example')).toBe('MS Word (.docx)')
+    expect(shortExampleLabel('OpenOffice/LibreOffice (*.odt) example')).toBe('OpenOffice (.odt)')
+    expect(shortExampleLabel('MS Excel (*.xlsx) example (multiple sheets)')).toBe('MS Excel (.xlsx), several sheets')
+    expect(shortExampleLabel('LibreOffice (*.ods) example (1 sheet)')).toBe('LibreOffice (.ods), 1 sheet')
+    expect(shortExampleLabel('Tab delimited text file (*.tsv)')).toBe('Tab-delimited (.tsv)')
+    expect(shortExampleLabel('Simple text file (*.txt)')).toBe('Text (.txt)')
+    expect(shortExampleLabel('Example image 1: DNA damage response pathway (WikiPathways WP707)')).toBe(
+      'DNA damage response pathway (WP707)',
+    )
+    expect(shortExampleLabel('Example PDF 1')).toBe('Example PDF 1')
+  })
+})

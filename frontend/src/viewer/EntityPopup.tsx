@@ -1,5 +1,6 @@
 import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { fullscreenElement } from '../components/FullscreenButton'
 import { categoryOf } from '../categories'
 import { displayId, linksFor, sourceLink } from '../links'
 import type { EntityRef, ProteinInfo, SelectionProps } from '../types'
@@ -148,7 +149,8 @@ const EntityPopup = forwardRef<EntityPopupHandle, EntityPopupProps>(function Ent
         {mentionCount} {mentionCount === 1 ? 'mention' : 'mentions'} in this document
       </div>
     </div>,
-    document.body,
+    // In full-screen mode only the full-screen element is shown: put the card inside it.
+    (fullscreenElement() as HTMLElement | null) ?? document.body,
   )
 })
 

@@ -23,7 +23,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 10px;
+  padding: 2px 8px;
   border-bottom: 1px solid var(--otf-border);
   background: var(--surface, #fff);
   font-size: 13px;
@@ -53,8 +53,8 @@
   flex: 1;
 }
 .otf-toolbar button {
-  min-width: 30px;
-  height: 28px;
+  min-width: 26px;
+  height: 24px;
   padding: 0 8px;
   border: 1px solid var(--otf-border);
   border-radius: 4px;

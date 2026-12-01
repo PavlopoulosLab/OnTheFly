@@ -14,6 +14,7 @@ import * as pdfjsLib from 'pdfjs-dist'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { TextContent } from 'pdfjs-dist/types/src/display/api'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import FullscreenButton from '../components/FullscreenButton'
 import type { CategoryKey, DocumentSection, LoadedDocument, ProteinInfo, SelectionProps } from '../types'
 import EntityPopup, { type EntityPopupHandle } from './EntityPopup'
 import { MARK_SELECTOR, marksInRange, marksOfMatch } from './highlight'
@@ -143,6 +144,8 @@ export default function PdfViewer(props: PdfViewerProps) {
   latest.current = { docId, onPageTexts: props.onPageTexts, onLoadError: props.onLoadError, hasTexts: !!doc.pageTexts }
 
   const scale = zoom === 'fit' ? fitScale : zoom
+  // Full screen shows the whole main area (tabs, legend and document), as the button on the tabs row does.
+  const fullscreenTarget = useCallback(() => scrollRef.current?.closest<HTMLElement>('.viewer-panel') ?? null, [])
 
   // ---------------------------------------------------------------- loading + text extraction
   useEffect(() => {
@@ -235,16 +238,79 @@ export default function PdfViewer(props: PdfViewerProps) {
     return () => ro.disconnect()
   }, [maxPageWidth, loaded])
 
-  // Keep the same relative scroll position when the scale changes.
+  // Keep the same relative scroll position when the scale changes; a wheel/pinch zoom keeps the point under the
+  // pointer where it is.
   const prevScale = useRef(scale)
+  const zoomAnchor = useRef<{ x: number; y: number } | null>(null)
   useLayoutEffect(() => {
     const el = scrollRef.current
     const old = prevScale.current
     prevScale.current = scale
+    const anchor = zoomAnchor.current
+    zoomAnchor.current = null
+    wheelTarget.current = null
     if (!el || old === scale) return
-    el.scrollTop = el.scrollTop * (scale / old)
+    const ratio = scale / old
+    if (anchor) {
+      el.scrollTop = (el.scrollTop + anchor.y) * ratio - anchor.y
+      el.scrollLeft = (el.scrollLeft + anchor.x) * ratio - anchor.x
+    } else {
+      el.scrollTop = el.scrollTop * ratio
+    }
     popupHandle.current?.reposition()
   }, [scale])
+
+  // Ctrl/⌘ + mouse wheel and trackpad pinch (which browsers report as a wheel event with ctrlKey) zoom the
+  // document around the pointer instead of zooming the whole page. Safari reports pinches as gesture events.
+  const scaleNow = useRef(scale)
+  scaleNow.current = scale
+  const wheelTarget = useRef<number | null>(null)
+  const wheelFrame = useRef<number>()
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el || !loaded) return
+    const zoomTo = (next: number, clientX: number, clientY: number) => {
+      const rect = el.getBoundingClientRect()
+      const target = Math.min(MAX_SCALE, Math.max(MIN_SCALE, Math.round(next * 1000) / 1000))
+      wheelTarget.current = target
+      zoomAnchor.current = { x: clientX - rect.left, y: clientY - rect.top }
+      // One re-render per animation frame, however many wheel events arrive.
+      if (wheelFrame.current === undefined) {
+        wheelFrame.current = requestAnimationFrame(() => {
+          wheelFrame.current = undefined
+          if (wheelTarget.current !== null) setZoom(wheelTarget.current)
+        })
+      }
+    }
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return
+      e.preventDefault()
+      const delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY
+      // One mouse-wheel notch (about 100) zooms by about 1.25, like the + button; pinches send many small steps.
+      const factor = Math.exp(-Math.max(-100, Math.min(100, delta)) * 0.0022)
+      zoomTo((wheelTarget.current ?? scaleNow.current) * factor, e.clientX, e.clientY)
+    }
+    let gestureStart = 1
+    const onGestureStart = (e: Event) => {
+      e.preventDefault()
+      gestureStart = scaleNow.current
+    }
+    const onGestureChange = (e: Event) => {
+      e.preventDefault()
+      const g = e as Event & { scale: number; clientX: number; clientY: number }
+      zoomTo(gestureStart * g.scale, g.clientX, g.clientY)
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    el.addEventListener('gesturestart', onGestureStart)
+    el.addEventListener('gesturechange', onGestureChange)
+    return () => {
+      el.removeEventListener('wheel', onWheel)
+      el.removeEventListener('gesturestart', onGestureStart)
+      el.removeEventListener('gesturechange', onGestureChange)
+      if (wheelFrame.current !== undefined) cancelAnimationFrame(wheelFrame.current)
+      wheelFrame.current = undefined
+    }
+  }, [loaded])
 
   const zoomBy = (factor: number) =>
     setZoom(Math.min(MAX_SCALE, Math.max(MIN_SCALE, Math.round(scale * factor * 1000) / 1000)))
@@ -671,7 +737,7 @@ export default function PdfViewer(props: PdfViewerProps) {
           )
         )}
         <span className="otf-toolbar-spacer" />
-        <button type="button" onClick={() => zoomBy(1 / ZOOM_STEP)} disabled={!loaded || scale <= MIN_SCALE} aria-label="Zoom out" title="Zoom out">
+        <button type="button" onClick={() => zoomBy(1 / ZOOM_STEP)} disabled={!loaded || scale <= MIN_SCALE} aria-label="Zoom out" title="Zoom out (or Ctrl/⌘ + scroll, pinch)">
           −
         </button>
         <button
@@ -684,9 +750,10 @@ export default function PdfViewer(props: PdfViewerProps) {
         >
           {zoom === 'fit' ? `Fit (${scalePct} %)` : `${scalePct} %`}
         </button>
-        <button type="button" onClick={() => zoomBy(ZOOM_STEP)} disabled={!loaded || scale >= MAX_SCALE} aria-label="Zoom in" title="Zoom in">
+        <button type="button" onClick={() => zoomBy(ZOOM_STEP)} disabled={!loaded || scale >= MAX_SCALE} aria-label="Zoom in" title="Zoom in (or Ctrl/⌘ + scroll, pinch)">
           +
         </button>
+        <FullscreenButton target={fullscreenTarget} />
       </div>
 
       {doc.status === 'error' && doc.error && doc.error !== loadError && (

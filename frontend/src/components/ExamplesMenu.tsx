@@ -14,14 +14,16 @@ interface ExamplesMenuProps {
   loading: ReadonlySet<string>
   /** True when no more documents can be added (server not reachable or limit reached). */
   disabled: boolean
+  /** Start with the list shown (e.g. while no document is open). */
+  defaultOpen?: boolean
 }
 
 /**
  * "Examples" disclosure in the upload area: the bundled example files by group. One click opens an
  * example in its own document tab (annotated automatically); every example can also be downloaded.
  */
-export default function ExamplesMenu({ examples, error, onRetry, onOpen, loading, disabled }: ExamplesMenuProps) {
-  const [open, setOpen] = useState(false)
+export default function ExamplesMenu({ examples, error, onRetry, onOpen, loading, disabled, defaultOpen = false }: ExamplesMenuProps) {
+  const [open, setOpen] = useState(defaultOpen)
   const [refusal, setRefusal] = useState<string | null>(null)
   const panelId = useId()
   const toggleRef = useRef<HTMLButtonElement>(null)

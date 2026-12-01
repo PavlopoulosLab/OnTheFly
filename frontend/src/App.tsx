@@ -1,7 +1,7 @@
 // Application shell. App owns all state: server config, organisms and examples, loaded documents and
 // their active sheets, annotation settings, selection, protein names, legend visibility, entity-panel
 // scope and focus requests.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { annotateInBatches, pageBatches } from './annotateBatches'
 import * as api from './api'
 import { DEFAULT_CATEGORIES, DEFAULT_TAXID } from './categories'
@@ -12,8 +12,10 @@ import EntityPanel from './components/EntityPanel'
 import { checkExamples, parseExampleParam, stripExampleParam } from './components/examples'
 import { errorMessage, validateFiles, type RejectedFile } from './components/files'
 import Footer from './components/Footer'
+import FullscreenButton, { fullscreenElement } from './components/FullscreenButton'
 import Header, { DEFAULT_FLAME_URL } from './components/Header'
 import Legend from './components/Legend'
+import SidebarResizer, { useSidebarLayout } from './components/SidebarResizer'
 import PasteText from './components/PasteText'
 import SheetTabs from './components/SheetTabs'
 import {
@@ -161,6 +163,9 @@ export default function App() {
   const requestedProteins = useRef(new Set<string>())
   const sequence = useRef(0)
   const viewerPanelRef = useRef<HTMLElement>(null)
+  const workspaceRef = useRef<HTMLDivElement>(null)
+  const sidebarRef = useRef<HTMLElement>(null)
+  const sidebarLayout = useSidebarLayout()
   /** Documents whose PDF could not be loaded or rendered by the viewer. */
   const viewerFailed = useRef(new Set<string>())
 
@@ -298,6 +303,8 @@ export default function App() {
   const changeOrganism = async (docId: string) => {
     const doc = docsRef.current.find((d) => d.info.id === docId)
     if (!doc) return
+    // The organism dialog is not part of the full-screen area.
+    if (fullscreenElement()) await document.exitFullscreen?.().catch(() => undefined)
     const choice = await askOrganism([{ key: docId, name: doc.info.name }], 'change', organismOf(doc, settingsRef.current))
     if (!choice) return
     const organism = choice[docId]
@@ -591,8 +598,13 @@ export default function App() {
         )}
 
         {/* The workspace stays mounted on the Help and About pages, so documents keep their state and scroll position. */}
-        <div className="workspace" hidden={route !== 'annotate'}>
-          <aside className="sidebar" aria-label="Documents and annotation options">
+        <div
+          className={`workspace${sidebarLayout.hidden ? ' sidebar-hidden' : ''}`}
+          hidden={route !== 'annotate'}
+          ref={workspaceRef}
+          style={sidebarLayout.width !== null ? ({ '--sidebar-w': `${sidebarLayout.width}px` } as CSSProperties) : undefined}
+        >
+          <aside className="sidebar" id="otf-sidebar" aria-label="Documents and annotation options" ref={sidebarRef}>
             <section className="panel-section" aria-labelledby="add-heading">
               <h2 id="add-heading" className="section-title">
                 Add documents
@@ -649,24 +661,28 @@ export default function App() {
               />
             </section>
           </aside>
+          <SidebarResizer
+            workspace={workspaceRef}
+            sidebar={sidebarRef}
+            width={sidebarLayout.width}
+            onWidth={sidebarLayout.setWidth}
+            hidden={sidebarLayout.hidden}
+            onHidden={sidebarLayout.setHidden}
+            sidebarId="otf-sidebar"
+          />
 
           <section className="viewer-panel" aria-label="Document and entities" ref={viewerPanelRef}>
             {docs.length === 0 ? (
-              <WelcomePanel config={config} busy={uploads.some((u) => u.status !== 'error')} />
+              <WelcomePanel
+                config={config}
+                busy={uploads.some((u) => u.status !== 'error')}
+                examples={examples}
+                onExample={openExample}
+                loadingExamples={loadingExamples}
+              />
             ) : (
               <>
                 <DocumentTabs docs={docs} activeDocId={activeDocId} onActivate={setActiveDocId} />
-                {activeDoc && (
-                  <div className="doc-organism">
-                    <span>
-                      Organism: <strong>{organismName(organisms, organismOf(activeDoc, settings))}</strong>
-                      {activeDoc.status === 'annotated' && activeDoc.taxid !== organismOf(activeDoc, settings) && ' (not annotated with it yet)'}
-                    </span>
-                    <button type="button" className="btn btn-link" onClick={() => void changeOrganism(activeDoc.info.id)}>
-                      Change organism and annotate again
-                    </button>
-                  </div>
-                )}
                 {activeDoc && (
                   <SheetTabs
                     info={activeDoc.info}
@@ -674,7 +690,27 @@ export default function App() {
                     onChange={changeSheet}
                   />
                 )}
-                <ViewTabs view={mainView} onChange={setMainView} entityCount={entityCount} annotating={activeAnnotating} />
+                <div className="view-bar">
+                  <ViewTabs view={mainView} onChange={setMainView} entityCount={entityCount} annotating={activeAnnotating} />
+                  {activeDoc && (
+                    <div className="doc-organism">
+                      <span>
+                        Organism: <strong>{organismName(organisms, organismOf(activeDoc, settings))}</strong>
+                        {activeDoc.status === 'annotated' && activeDoc.taxid !== organismOf(activeDoc, settings) && ' (not annotated with it yet)'}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-link"
+                        title="Change the organism of this document and annotate it again"
+                        onClick={() => void changeOrganism(activeDoc.info.id)}
+                      >
+                        Change organism…
+                      </button>
+                    </div>
+                  )}
+                  {/* In the Document view the button sits next to the zoom buttons of the viewer. */}
+                  {mainView !== 'document' && <FullscreenButton target={viewerPanelRef} />}
+                </div>
                 {/* Both panes stay mounted; the hidden one keeps its scroll position and rendered pages. */}
                 <div className="view-panes">
                   <div

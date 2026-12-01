@@ -132,6 +132,7 @@ export default function UploadPanel({
         onOpen={onExample}
         loading={loadingExamples}
         disabled={disabled || full}
+        defaultOpen={count === 0}
       />
     </div>
   )

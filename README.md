@@ -15,17 +15,21 @@ document, or of many documents together, to [Flame 3.0](https://flame-enrich.org
 
 - **Upload, paste or try an example**: PDF, Office documents, spreadsheets, flat text, images, PostScript and XML
   files, or pasted text (see [Supported formats and limits](#supported-formats-and-limits)). Thirteen
-  [example files](#example-files) open with one click.
+  [example files](#example-files) open with one click, from the start screen (grouped by file type) or from the
+  *Examples* list on the left, which is open until the first document is loaded.
 - **An organism per document**: when you add files, paste text or open an example, OnTheFly first asks for the
   organism whose genes/proteins should be recognised: one for all the new documents, or one for each. Documents
   of different organisms can be open side by side, and each document's organism can be changed later
-  (**Change organism and annotate again**, under its tab), which re-annotates that document only.
+  (**Change organism…**, next to the Document / Entities / Statistics tabs), which re-annotates that document only.
 - **One tab per document**: every uploaded file, pasted text and example is shown in its own tab. A spreadsheet
   with several worksheets gets **one sheet tab per worksheet** inside its document tab (plus a tab for the whole
   workbook). Spreadsheets (`.xlsx`, `.xls`, `.ods`) are read directly by the server, so they need no LibreOffice.
 - **Layout-preserving view**: every document is converted to PDF on the server and shown with
   [pdf.js](https://mozilla.github.io/pdf.js/), so fonts, columns, tables and figures look as in the original.
-  Scanned PDFs and images are made searchable with OCR.
+  Scanned PDFs and images are made searchable with OCR. Zoom with the buttons, with Ctrl/⌘ + mouse wheel or by
+  pinching on a trackpad (around the pointer). Drag the divider to resize the left panel, or hide it with « for the
+  whole width (» brings it back); the browser remembers the layout. **Full screen** shows the document, the
+  tables or the charts on the whole screen.
 - **Highlighted entities with hover popups**: genes/proteins of the chosen organism, chemical compounds,
   organisms, Gene Ontology terms (biological process, cellular component, molecular function), tissues,
   diseases, environments and phenotypes (APO, FYPO, MPheno, NBO, Mammalian Phenotype) are recognised by the
@@ -61,7 +65,7 @@ document, or of many documents together, to [Flame 3.0](https://flame-enrich.org
   LibreOffice, OCR), the organism, the entity types, when it was annotated and how long it took, and the results
   (matches, distinct entities, ambiguous matches, warnings); the tagger and OnTheFly version; and the view's own
   settings (scope, category tab, search, sorting, chart and similarity options). *Copy as text* copies it, e.g. for a
-  methods section.
+  methods section. The box is closed at first (one line); *Show* opens it and *Hide* closes it, remembered per view.
 - **Light and dark mode**: light by default, with a header switch for Light / Dark / System (remembered per browser); every panel, table,
   popup, chart and heatmap has colours chosen for each theme, the dark theme shows a light-lettered logo, and
   document pages stay white like paper.

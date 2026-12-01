@@ -54,7 +54,7 @@
   --radius: 8px;
   --radius-sm: 5px;
   --shadow: 0 1px 2px rgb(16 24 40 / 6%), 0 1px 3px rgb(16 24 40 / 8%);
-  --header-h: 72px;
+  --header-h: 52px;
   --sidebar-w: 300px;
   --entities-w: 400px;
 
@@ -188,9 +188,9 @@ main:focus {
 .site-header {
   display: flex;
   align-items: center;
-  gap: 24px;
+  gap: 16px;
   height: var(--header-h);
-  padding: 0 20px;
+  padding: 0 14px;
   background: var(--header-bg); /* the logo has a light and a dark version */
   border-bottom: 1px solid var(--border);
 }
@@ -202,7 +202,7 @@ main:focus {
 }
 .brand-logo {
   display: block;
-  height: 56px;
+  height: 42px;
   width: auto;
 }
 
@@ -258,7 +258,7 @@ main:focus {
   /* The panels scroll inside; the page itself never does on the Annotate view. */
   overflow: hidden;
   /* Sidebar + main area; the entity table is a tab of the main area, parallel to the document viewer. */
-  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-w) 0 minmax(0, 1fr);
   height: calc(100vh - var(--header-h));
   height: calc(100dvh - var(--header-h));
   min-height: 520px;
@@ -274,6 +274,91 @@ main:focus {
 }
 .sidebar {
   border-right: 1px solid var(--border);
+}
+
+/* Left panel collapsed: the main area takes the whole width; the divider's » button brings the panel back. */
+.workspace.sidebar-hidden {
+  grid-template-columns: 0 0 minmax(0, 1fr);
+}
+.workspace.sidebar-hidden .sidebar {
+  visibility: hidden;
+  overflow: hidden;
+  border: 0;
+}
+/* Room for the » button at the left edge. */
+.workspace.sidebar-hidden .viewer-panel {
+  padding-left: 32px;
+  background: var(--surface);
+}
+
+/* Divider between the left panel and the main area: a zero-width grid column with a wider grab area on top. */
+.sidebar-resizer {
+  position: relative;
+  z-index: 30;
+  width: 0;
+  outline: none;
+}
+.sidebar-resizer::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -4px;
+  width: 8px;
+  cursor: col-resize;
+}
+.sidebar-resizer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -1px;
+  width: 2px;
+  background: transparent;
+  transition: background 0.15s;
+}
+.sidebar-resizer:hover::after,
+.sidebar-resizer.is-dragging::after,
+.sidebar-resizer:focus-visible::after {
+  background: var(--accent);
+}
+.sidebar-resizer.is-collapsed::before {
+  cursor: default;
+}
+.sidebar-toggle {
+  position: absolute;
+  top: 12px;
+  left: -12px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+.sidebar-resizer.is-collapsed .sidebar-toggle {
+  left: 4px;
+}
+.sidebar-toggle:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.sidebar-resizer:focus-visible .sidebar-toggle {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+body.is-resizing-sidebar,
+body.is-resizing-sidebar * {
+  cursor: col-resize !important;
+  user-select: none !important;
 }
 .entity-panel {
   border-left: 1px solid var(--border);
@@ -291,19 +376,28 @@ main:focus {
 
 .view-tabs {
   display: flex;
-  gap: 4px;
-  padding: 8px 16px 0;
+  flex: 1;
+  gap: 2px;
+  padding: 3px 8px 0;
+}
+/* Document | Entities | Statistics tabs, with the document's organism on the same row. */
+.view-bar {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  min-width: 0;
   border-bottom: 1px solid var(--border);
   background: var(--surface);
 }
 .view-tab {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 18px;
+  gap: 6px;
+  padding: 4px 12px;
   border: 1px solid transparent;
   border-bottom: 0;
-  border-radius: 8px 8px 0 0;
+  border-radius: 6px 6px 0 0;
+  font-size: 0.875rem;
   background: transparent;
   color: var(--muted);
   font: inherit;
@@ -372,14 +466,15 @@ main:focus {
   background: var(--surface);
 }
 .view-pane-entities .entity-panel-inner {
-  max-width: 1400px;
+  max-width: 1600px;
   width: 100%;
   margin: 0 auto;
-  padding: 16px 24px 32px;
+  padding: 8px 12px 16px;
+  gap: 8px;
 }
 
 .panel-section {
-  padding: 16px;
+  padding: 10px 12px;
   border-bottom: 1px solid var(--border);
 }
 .panel-section:last-child {
@@ -390,8 +485,8 @@ main:focus {
   display: flex;
   align-items: baseline;
   gap: 8px;
-  margin: 0 0 12px;
-  font-size: 0.8rem;
+  margin: 0 0 6px;
+  font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -683,7 +778,7 @@ a.btn-primary:hover {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 16px 12px;
+  padding: 8px 10px;
   border: 2px dashed var(--border-strong);
   border-radius: var(--radius);
   background: var(--surface-2);
@@ -698,8 +793,8 @@ a.btn-primary:hover {
   opacity: 0.7;
 }
 .dropzone-icon {
-  width: 28px;
-  height: 28px;
+  width: 20px;
+  height: 20px;
   fill: none;
   stroke: var(--muted);
   stroke-width: 1.8;
@@ -717,7 +812,7 @@ a.btn-primary:hover {
 }
 
 .examples {
-  margin-top: 12px;
+  margin-top: 8px;
 }
 .examples-toggle {
   justify-content: flex-start;
@@ -976,6 +1071,13 @@ button.doc-name:hover {
   background: var(--surface);
   box-shadow: var(--shadow-pop);
 }
+/* In a dialog (which scrolls and clips what overflows it) the list takes its place in the dialog's flow
+   instead of floating over the edge. */
+.modal .listbox {
+  position: static;
+  max-height: min(260px, 40vh);
+  box-shadow: none;
+}
 .listbox-option {
   display: flex;
   align-items: center;
@@ -1045,7 +1147,7 @@ button.doc-name:hover {
   display: flex;
   flex: none;
   gap: 2px;
-  padding: 8px 12px 0;
+  padding: 3px 8px 0;
   overflow-x: auto;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
@@ -1055,14 +1157,14 @@ button.doc-name:hover {
   align-items: center;
   gap: 6px;
   max-width: 220px;
-  padding: 7px 12px;
+  padding: 4px 10px;
   border: 1px solid transparent;
   border-bottom: 0;
   border-radius: var(--radius-sm) var(--radius-sm) 0 0;
   background: none;
   color: var(--muted);
   font: inherit;
-  font-size: 0.9rem;
+  font-size: 0.85rem;
   cursor: pointer;
 }
 .doc-tab:hover {
@@ -1106,7 +1208,7 @@ button.doc-name:hover {
   flex: none;
   align-items: center;
   gap: 4px;
-  padding: 6px 12px;
+  padding: 3px 8px;
   overflow-x: auto;
   background: var(--bg);
   border-bottom: 1px solid var(--border);
@@ -1114,7 +1216,7 @@ button.doc-name:hover {
 .sheet-tab {
   flex: none;
   max-width: 200px;
-  padding: 3px 10px;
+  padding: 1px 9px;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--surface);
@@ -1155,15 +1257,15 @@ button.doc-name:hover {
   flex: none;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  padding: 8px 12px;
+  gap: 4px;
+  padding: 3px 8px;
   background: var(--bg);
 }
 .legend-item {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 10px;
+  gap: 5px;
+  padding: 1px 8px;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--surface);
@@ -1233,6 +1335,72 @@ button.doc-name:hover {
 .welcome {
   text-align: left;
 }
+.welcome-examples {
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.welcome-examples h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+.welcome-examples .hint {
+  margin: 2px 0 8px;
+}
+.welcome-examples-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+.welcome-examples-row {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+}
+.welcome-examples-row dt {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.welcome-examples-row dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+}
+.welcome-example {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--link);
+  font: inherit;
+  font-size: 0.8rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.welcome-example:hover:not(:disabled) {
+  background: var(--accent);
+  color: #ffffff;
+}
+.welcome-example:disabled {
+  border-color: var(--border);
+  background: transparent;
+  color: var(--muted);
+  cursor: default;
+}
+@media (max-width: 640px) {
+  .welcome-examples-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+}
 .welcome .spinner-lg {
   display: block;
   margin-bottom: 16px;
@@ -1260,8 +1428,8 @@ button.doc-name:hover {
 
 .entity-panel-inner {
   display: grid;
-  gap: 12px;
-  padding: 16px;
+  gap: 8px;
+  padding: 10px;
 }
 .panel-head {
   display: flex;
@@ -1577,6 +1745,16 @@ button.doc-name:hover {
     border: 0;
     border-bottom: 1px solid var(--border);
   }
+  /* Stacked layout: no divider, and the left panel is always shown. */
+  .sidebar-resizer {
+    display: none;
+  }
+  .workspace.sidebar-hidden .sidebar {
+    visibility: visible;
+  }
+  .workspace.sidebar-hidden .viewer-panel {
+    padding-left: 0;
+  }
   .viewer-panel {
     height: 85vh;
     height: 85dvh;
@@ -1729,14 +1907,77 @@ button.doc-name:hover {
 /* Organism of the document shown, under its tab */
 .doc-organism {
   display: flex;
-  flex-wrap: wrap;
+  flex: 0 1 auto;
   align-items: center;
-  gap: 6px 10px;
-  padding: 6px 16px;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
-  font-size: 0.8125rem;
+  gap: 4px 8px;
+  min-width: 0;
+  padding: 0 10px 5px;
+  font-size: 0.78rem;
   color: var(--muted);
+  white-space: nowrap;
+}
+.fullscreen-btn {
+  display: inline-flex;
+  flex: none;
+  align-self: center;
+  align-items: center;
+  gap: 6px;
+  margin: 0 8px 3px 0;
+  padding: 3px 12px 3px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: var(--accent);
+  color: #ffffff;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
+}
+.fullscreen-btn:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+.fullscreen-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+/* While in full screen: a lighter button, so it does not compete with the document. */
+.fullscreen-btn.is-active {
+  background: var(--surface);
+  color: var(--accent);
+}
+.fullscreen-btn.is-active:hover {
+  background: var(--accent-soft);
+}
+/* The copy next to the zoom buttons of the document viewer (overrides the toolbar's plain button style). */
+.otf-toolbar .fullscreen-btn {
+  height: 24px;
+  margin: 0 0 0 6px;
+  padding: 0 10px 0 8px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: var(--accent);
+  color: #ffffff;
+}
+.otf-toolbar .fullscreen-btn:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+.otf-toolbar .fullscreen-btn.is-active {
+  background: var(--surface);
+  color: var(--accent);
+}
+/* The main area in the browser's full-screen mode. */
+.viewer-panel:fullscreen {
+  width: 100vw;
+  height: 100vh;
+  background: var(--bg);
+}
+.doc-organism > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .doc-organism strong {
   color: var(--text);

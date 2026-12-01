@@ -150,7 +150,7 @@
 
 .et-table th,
 .et-table td {
-  padding: 5px 8px;
+  padding: 3px 8px;
   border-bottom: 1px solid var(--et-border);
   text-align: left;
   vertical-align: top;

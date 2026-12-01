@@ -267,7 +267,7 @@ describe('App', () => {
     await addPastedText()
     expect((api.annotate.mock.calls[0][0] as AnnotateRequest).taxid).toBe(9606)
     autoConfirmOrganism = false
-    await act(async () => button(/Change organism and annotate again/)!.click())
+    await act(async () => button(/Change organism…/)!.click())
     expect($('.organism-dialog')!.textContent).toContain('Change the organism')
     await pickOrganismInDialog('mouse', 'Mus musculus')
     await act(async () => confirmOrganismDialog())
