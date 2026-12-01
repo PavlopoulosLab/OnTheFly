@@ -1,4 +1,10 @@
-<p align="center"><img src="docs/images/logo-on-white.svg" alt="OnTheFly logo" width="560"></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="frontend/public/logo.svg">
+    <img src="frontend/public/logo.svg" alt="OnTheFly logo" width="560">
+  </picture>
+</p>
 
 # OnTheFly 3.0
 
