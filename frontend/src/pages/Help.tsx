@@ -24,7 +24,7 @@ const SECTIONS = [
   { id: 'help-overview', title: 'What OnTheFly does' },
   { id: 'help-flame', title: 'Functional enrichment with Flame 3.0' },
   { id: 'help-formats', title: 'Supported formats and limits' },
-  { id: 'help-filetypes', title: 'Working with Excel and other file types (and installing OCR)' },
+  { id: 'help-filetypes', title: 'Working with Excel and other file types (and installing converters)' },
   { id: 'help-examples', title: 'Example files' },
   { id: 'help-steps', title: 'Step by step' },
   { id: 'help-documents', title: 'Documents, tabs and sheets' },
@@ -187,7 +187,7 @@ export default function Help({ config, organisms, examples }: HelpProps) {
             <strong>Every document has its own tab</strong> above the viewer: each uploaded file, each piece of pasted
             text and each example. Click a tab (or use the arrow keys on a focused tab) to switch; the document list on
             the left shows the same documents with their status, and the × button removes one. Up to{' '}
-            {config?.maxFiles ?? 10} documents can be open at a time.
+            {config?.maxFiles ?? 30} documents can be open at a time.
           </li>
           <li>
             <strong>Spreadsheets have sheet tabs.</strong> For an Excel or LibreOffice workbook (<code>.xlsx</code>,{' '}

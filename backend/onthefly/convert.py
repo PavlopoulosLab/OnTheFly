@@ -340,9 +340,16 @@ def _log_failure(what: str, result: subprocess.CompletedProcess) -> None:
     )
 
 
+# OCR (ONNX Runtime, OpenCV) reserves far more virtual address space than it uses, so it gets a larger
+# address-space limit than parsing; images are bounded separately (ocr.MAX_PIXELS).
+OCR_MEMORY_MB_DEFAULT = 8192
+
+
 def run_worker(task: str, args: list[str], cwd: Path, timeout: int, what: str) -> dict:
     """Run a worker.py task in its own process; returns its result or raises ConversionError."""
     env = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, [str(BACKEND_DIR), os.environ.get("PYTHONPATH")]))}
+    if task.startswith("ocr-"):
+        env["ONTHEFLY_WORKER_MEMORY_MB"] = os.environ.get("ONTHEFLY_OCR_MEMORY_MB", "") or str(OCR_MEMORY_MB_DEFAULT)
     # -P: never import modules from the working directory (the document's directory).
     cmd = [sys.executable, "-P", "-m", "onthefly.worker", task, *args]
     result = _run(cmd, cwd, timeout, what, env=env)
@@ -393,12 +400,12 @@ def _libreoffice(src: Path, doc_dir: Path, conv: Converters, timeout: int) -> Pa
     return target
 
 
-def _ocr(src_name: str, out_name: str, doc_dir: Path, conv: Converters, timeout: int, options: list[str]) -> None:
-    args = [conv.ocrmypdf, "--output-type", "pdf", "--quiet", *options, src_name, out_name]
-    result = _run(args, doc_dir, timeout, "OCR")
-    if result.returncode != 0 or not (doc_dir / out_name).is_file():
-        _log_failure("OCRmyPDF", result)
+def _ocr(task: str, src_name: str, out_name: str, doc_dir: Path, timeout: int) -> dict:
+    """RapidOCR (ocr.py) in the worker process: 'ocr-image' or 'ocr-pdf'."""
+    answer = run_worker(task, [src_name, out_name], doc_dir, timeout, "Text recognition (OCR)")
+    if not (doc_dir / out_name).is_file():
         raise ConversionError(422, "OCR failed: the image or scan could not be read.")
+    return answer
 
 
 def _ghostscript(src: Path, doc_dir: Path, conv: Converters, timeout: int) -> Path:
@@ -499,18 +506,16 @@ def _ensure_text_layer(pdf: Path, doc_dir: Path, conv: Converters, timeout: int,
     if check.has_text:
         return pdf
     if conv.ocr:
-        tmp_in = doc_dir / "ocr-input.pdf"
-        shutil.copyfile(pdf, tmp_in)
-        try:
-            # --skip-text: pages that already have text are left alone.
-            _ocr(tmp_in.name, PDF_NAME + ".ocr", doc_dir, conv, timeout, ["--skip-text"])
-        finally:
-            tmp_in.unlink(missing_ok=True)
+        # Pages that already have text are left alone; the others get an invisible OCR text layer.
+        answer = _ocr("ocr-pdf", pdf.name, PDF_NAME + ".ocr", doc_dir, timeout)
         (doc_dir / (PDF_NAME + ".ocr")).replace(doc_dir / PDF_NAME)
-        warnings.append(OCR_WARNING)
+        if int(answer.get("ocr_pages", 0)) > 0:
+            warnings.append(OCR_WARNING)
+        else:
+            warnings.append("This document has no text layer and no text was recognised in it, so no entities can be found.")
         return doc_dir / PDF_NAME
     warnings.append(
-        "This document has no text layer (it is probably scanned) and OCR is not installed on this server, "
+        "This document has no text layer (it is probably scanned) and OCR (RapidOCR) is not installed on this server, "
         "so no entities can be found."
     )
     return pdf
@@ -563,18 +568,18 @@ def convert(
 
     elif source_format == "image":
         if not conv.ocr:
-            raise ConversionError(
-                503, "Images need OCR (OCRmyPDF with Tesseract), which is not installed on this server."
-            )
+            raise ConversionError(503, "Images need OCR (RapidOCR), which is not installed on this server.")
         dpi = image_dpi(src)
         if dpi is not None and dpi < LOW_DPI:
             warnings.append(
                 f"The image resolution is low ({dpi:.0f} dpi); text recognition may miss or garble words. "
                 "Scans of 300 dpi work best."
             )
-        # OCRmyPDF refuses images without a resolution; assume a 300 dpi scan then.
-        _ocr(src.name, PDF_NAME, doc_dir, conv, timeout, [] if dpi and dpi >= 10 else ["--image-dpi", "300"])
-        warnings.append(OCR_WARNING)
+        answer = _ocr("ocr-image", src.name, PDF_NAME, doc_dir, timeout)
+        if int(answer.get("lines", 0)) == 0:
+            warnings.append("No text was recognised in this image, so no entities can be found.")
+        else:
+            warnings.append(OCR_WARNING)
         _check_size(target, max_pdf_bytes)
         check_pdf(target, doc_dir, timeout)
 

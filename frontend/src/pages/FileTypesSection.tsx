@@ -92,9 +92,9 @@ export default function FileTypesSection({ config }: { config: AppConfig | null 
           <a href={exampleHref('pdf_file_1.pdf')}>Example PDF 1</a>.
         </li>
         <li>
-          <strong>Scanned PDFs</strong> (pictures of pages) have no text: OnTheFly runs OCR on them when it is
-          available <NeedsNote config={config} tool="ocr" label="OCRmyPDF" />, otherwise it shows a warning and
-          finds nothing. Running OCR in your PDF software first works as well.
+          <strong>Scanned PDFs</strong> (pictures of pages) have no text: OnTheFly reads every page without text with
+          its built-in OCR <NeedsNote config={config} tool="ocr" label="RapidOCR" /> and adds an invisible text layer;
+          the page keeps its look. Rotated scans are read the way they are displayed.
         </li>
         <li>Password-protected PDFs cannot be opened; remove the password first. Up to {fmt(5_000)} pages.</li>
       </ul>
@@ -127,13 +127,15 @@ export default function FileTypesSection({ config }: { config: AppConfig | null 
       <h3 id="help-images">Images (.bmp, .png, .jpg, .tif)</h3>
       <ul>
         <li>
-          Text in images is read with OCR <NeedsNote config={config} tool="ocr" label="OCRmyPDF/Tesseract" />. Use
-          scans or screenshots of <strong>printed text at 300 dpi</strong> (at least 150 dpi); handwriting, very small
-          or rotated text and text over pictures are read poorly.
+          Text in images is read with the built-in OCR <NeedsNote config={config} tool="ocr" label="RapidOCR" /> (PaddleOCR's
+          PP-OCRv6 models), word by word, so the highlights sit on the words of the image. It reads{' '}
+          <strong>pathway diagrams</strong> well: all gene labels of the WikiPathways examples (try{' '}
+          <a href={exampleHref('wp707_dna_damage_response.png')}>the DNA damage response pathway</a>), and keeps Greek
+          letters such as NF-κB.
         </li>
         <li>
-          OCR makes mistakes (for example <code>IL-1</code> read as <code>IL-l</code>): check the highlights, and
-          prefer the original PDF or Word file when you have it.
+          Scans of printed text work best at 300 dpi; handwriting, tiny text and text over pictures are read poorly.
+          OCR can make mistakes: check the highlights, and prefer the original PDF or Word file when you have it.
         </li>
       </ul>
 
@@ -145,16 +147,16 @@ export default function FileTypesSection({ config }: { config: AppConfig | null 
         </li>
       </ul>
 
-      <h3 id="help-install">Enabling OCR, Word/RTF and PostScript: installing the converters</h3>
+      <h3 id="help-install">Enabling Word/RTF and PostScript: installing the converters</h3>
       <p>
-        OCR (images and scanned PDFs), Word/OpenOffice/RTF documents and PostScript need three free programs on the{' '}
-        <strong>server</strong> that runs OnTheFly: OCRmyPDF with Tesseract, LibreOffice and Ghostscript. You do not
-        install anything to use a public OnTheFly server; this is for whoever runs one, including a copy on your own
-        computer.
+        <strong>OCR is built in</strong>: it is part of the OnTheFly server, and its models (about 30 MB) are
+        downloaded once. Word/OpenOffice/RTF documents and PostScript need two free programs on the{' '}
+        <strong>server</strong> that runs OnTheFly: LibreOffice and Ghostscript. You do not install anything to use a
+        public OnTheFly server; this is for whoever runs one, including a copy on your own computer.
         {config && (
           <>
             {' '}
-            On this server: OCR <NeedsNote config={config} tool="ocr" label="OCRmyPDF" />, LibreOffice{' '}
+            On this server: OCR <NeedsNote config={config} tool="ocr" label="RapidOCR" />, LibreOffice{' '}
             <NeedsNote config={config} tool="libreoffice" label="LibreOffice" />, Ghostscript{' '}
             <NeedsNote config={config} tool="ghostscript" label="Ghostscript" />.
           </>
@@ -162,28 +164,27 @@ export default function FileTypesSection({ config }: { config: AppConfig | null 
       </p>
       <ul>
         <li>
-          <strong>Docker</strong>: nothing to install. The OnTheFly Docker image already contains all three programs,
-          so <code>docker compose up</code> gives a server that handles every format.
+          <strong>Docker</strong>: nothing to install. The OnTheFly Docker image already contains both programs and the
+          OCR models, so <code>docker compose up</code> gives a server that handles every format.
         </li>
         <li>
           <strong>macOS</strong> (with <a href="https://brew.sh/" target="_blank" rel="noopener noreferrer">Homebrew</a>):
           <pre className="doc-code">
-            <code>{`brew install ocrmypdf            # OCR; also installs Tesseract and Ghostscript
-brew install --cask libreoffice  # Word, OpenOffice and RTF documents`}</code>
+            <code>{`brew install --cask libreoffice  # Word, OpenOffice and RTF documents
+brew install ghostscript         # PostScript`}</code>
           </pre>
-          For OCR in other languages than English, add <code>brew install tesseract-lang</code>.
         </li>
         <li>
           <strong>Debian / Ubuntu</strong> (also Windows with WSL):
           <pre className="doc-code">
             <code>{`sudo apt-get update
-sudo apt-get install ocrmypdf tesseract-ocr tesseract-ocr-eng ghostscript libreoffice-writer`}</code>
+sudo apt-get install libreoffice-writer ghostscript libgl1 libglib2.0-0`}</code>
           </pre>
         </li>
         <li>
           <strong>Fedora / RHEL / Rocky</strong>:
           <pre className="doc-code">
-            <code>sudo dnf install ocrmypdf tesseract tesseract-langpack-eng ghostscript libreoffice-writer</code>
+            <code>sudo dnf install libreoffice-writer ghostscript mesa-libGL</code>
           </pre>
         </li>
         <li>
@@ -192,7 +193,8 @@ sudo apt-get install ocrmypdf tesseract-ocr tesseract-ocr-eng ghostscript libreo
         <li>
           Then <strong>restart the OnTheFly server</strong>: it looks for the programs when it starts. This page and the
           upload area then show the formats as available. Programs installed in unusual places can be set with the{' '}
-          <code>OCRMYPDF_BIN</code>, <code>SOFFICE_BIN</code> and <code>GS_BIN</code> environment variables.
+          <code>SOFFICE_BIN</code> and <code>GS_BIN</code> environment variables. (<code>libgl1</code>/<code>mesa-libGL</code>
+          and <code>libglib2.0-0</code> are libraries the OCR needs on Linux.)
         </li>
       </ul>
 

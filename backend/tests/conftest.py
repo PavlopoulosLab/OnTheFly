@@ -18,7 +18,7 @@ TAGGER = "https://tagger.test"
 STRING = "https://string.test"
 FLAME = "https://flame.test"
 
-NO_CONVERTERS = Converters(soffice=None, ocrmypdf=None, tesseract=None, gs=None)
+NO_CONVERTERS = Converters(soffice=None, gs=None, rapidocr=False)
 
 
 def read_fixture(name: str) -> str:

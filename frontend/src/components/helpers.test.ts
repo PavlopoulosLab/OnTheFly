@@ -217,7 +217,7 @@ describe('examples', () => {
     const converters = { libreoffice: false, ocr: true, ghostscript: false }
     const list = fallbackExamples({ converters } as AppConfig)
     expect(list.find((e) => e.file === 'msword_example.docx')!.available).toBe(false)
-    expect(list.find((e) => e.file === 'image_file_1.jpg')!.available).toBe(true)
+    expect(list.find((e) => e.file === 'wp707_dna_damage_response.png')!.available).toBe(true)
     expect(list.find((e) => e.file === 'excel_multi_sheet.xlsx')!.available).toBe(true)
   })
 

@@ -110,16 +110,16 @@ OnTheFly 3.0 is a rewrite of OnTheFly 2.0 that keeps the text-mining part only.
 
 | Format | Extensions | Converted to PDF with |
 |---|---|---|
-| PDF | `.pdf` | used as is; OCRmyPDF adds a text layer to scanned PDFs |
+| PDF | `.pdf` | used as is; scanned pages get an invisible OCR text layer (RapidOCR) |
 | Office texts | `.doc` `.docx` `.odt` `.rtf` | LibreOffice (Writer) |
 | Spreadsheets | `.xls` `.xlsx` `.ods` | built-in ([python-calamine](https://github.com/dimastbk/python-calamine)): each visible, non-empty worksheet becomes a table starting on a new page and is shown as its own sheet tab |
 | Flat text | `.txt` `.tsv` `.csv` | built-in (CSV/TSV shown as a table) |
 | XML | `.xml` | built-in |
-| Images | `.bmp` `.png` `.jpg` `.jpeg` `.tif` `.tiff` | OCRmyPDF (Tesseract OCR) |
-| PostScript | `.ps` `.eps` | Ghostscript (then OCR if there is no text) |
+| Images | `.bmp` `.png` `.jpg` `.jpeg` `.tif` `.tiff` | built-in OCR ([RapidOCR](https://github.com/RapidAI/RapidOCR) with PaddleOCR's PP-OCRv6 models): the image plus an invisible text layer, word by word |
+| PostScript | `.ps` `.eps` | Ghostscript (then built-in OCR if there is no text) |
 | Pasted text | – | built-in |
 
-Limits: **10 MB per file** and **10 documents** at a time (configurable). Uploaded files are deleted after 24 hours.
+Limits: **50 MB per file** and **30 documents** at a time (configurable). Uploaded files are deleted after 24 hours.
 Very large inputs are cut or refused with a message; see [Security and resource limits](#security-and-resource-limits).
 
 ## Working with Excel and other file types
@@ -134,18 +134,19 @@ The Help page of the app has the full guide; in short:
   format gene columns as Text. Pick the organism before annotating. Each sheet can be sent to Flame as its own
   list. Limits: 50 sheets and 250,000 cells per workbook; 60,000 cells and 200 columns per sheet.
 - **CSV / TSV**: shown as a table (wide tables in blocks of columns); save as UTF-8 where possible.
-- **PDF**: shown as is. Scanned PDFs need OCR (see below), otherwise no text is found. Password-protected PDFs are
-  refused.
+- **PDF**: shown as is. Pages without text (scans) are read with the built-in OCR; the page keeps its look.
+  Password-protected PDFs are refused.
 - **Word, OpenOffice/LibreOffice, RTF**: converted with LibreOffice; text inside pictures is not read. If a file
   does not convert, save it as PDF and upload that.
 - **Text, XML, pasted text**: laid out on pages as is; XML is indented (large XML as plain text).
-- **Images**: read with OCR; use printed text scanned at 300 dpi (at least 150 dpi) and check the results.
+- **Images**: read with the built-in OCR, which reads the gene labels of pathway diagrams well (see
+  [the OCR benchmark](docs/OCR_BENCHMARK.md)); scans of printed text work best at 300 dpi. Check the results.
 - **PostScript**: converted with Ghostscript.
 
-**OCR, LibreOffice and Ghostscript** are external programs. The Docker image includes all of them, so a server
-started with `docker compose up` handles every format. When you run OnTheFly directly on your computer, install
-them (see [Installing them](#installing-them-to-enable-ocr-wordrtf-and-postscript)); until then the app marks the
-formats that need them as unavailable ("needs OCR on the server").
+**OCR is built in** (a Python package installed with the server). **LibreOffice** (Word, OpenOffice, RTF) and
+**Ghostscript** (PostScript) are external programs: the Docker image includes them, so a server started with
+`docker compose up` handles every format. When you run OnTheFly directly on your computer, install them (see
+[Installing them](#installing-libreoffice-and-ghostscript)); until then the app marks those formats as unavailable.
 
 ## Example files
 
@@ -179,12 +180,13 @@ the app with that example loaded.
 
 **Example image files**
 
-- [Example image 1](examples/image_file_1.jpg) (`image_file_1.jpg`)
-- [Example image 2](examples/image_file_2.jpg) (`image_file_2.jpg`)
-- [Example image 3](examples/image_file_3.png) (`image_file_3.png`)
+- [Example image 1: DNA damage response pathway (WikiPathways WP707)](examples/wp707_dna_damage_response.png) (`wp707_dna_damage_response.png`)
+- [Example image 2: Cell cycle pathway (WikiPathways WP179)](examples/wp179_cell_cycle.jpg) (`wp179_cell_cycle.jpg`)
+- [Example image 3: G1 to S cell cycle control (WikiPathways WP45)](examples/wp45_g1_to_s_cell_cycle_control.png) (`wp45_g1_to_s_cell_cycle_control.png`)
 
-The Office text examples need LibreOffice and the image examples need OCRmyPDF/Tesseract on the server (both are
-in the Docker image); on a server without them these examples can still be downloaded, but not opened.
+The image examples are pathway diagrams from [WikiPathways](https://www.wikipathways.org/) (released under CC0),
+full of gene names that only exist as pixels: a good test of the OCR. The Office text examples need LibreOffice on the
+server (it is in the Docker image); without it they can still be downloaded, but not opened.
 
 ## Quick start with Docker
 
@@ -195,7 +197,7 @@ docker compose up -d
 ```
 
 Open http://localhost:8080 and click an example, or upload your own files. The image contains the web app, the
-server, the example files and all converters (LibreOffice Writer, OCRmyPDF/Tesseract, Ghostscript). Documents are
+server, the example files, the OCR models and the converters (LibreOffice Writer, Ghostscript). Documents are
 kept in the `onthefly-data` volume until they expire.
 
 Settings from the [configuration table](#configuration) can be given in the shell or in a `.env` file next to
@@ -214,8 +216,9 @@ docker run -d --name onthefly -p 8080:8080 -v onthefly-data:/data \
 - The container needs **no extra privileges**: it runs as an unprivileged user on port 8080, and
   `docker-compose.yml` drops every Linux capability, sets `no-new-privileges`, runs an init process and limits the
   number of processes. A read-only root file system can be enabled there too (commented out).
-- Put it behind an HTTPS reverse proxy (nginx, Caddy, …) and publish the port on `127.0.0.1` only.
-- **Converters should not have outbound network access.** LibreOffice, OCRmyPDF/Tesseract and Ghostscript never
+- Put it behind an HTTPS reverse proxy (nginx, Caddy, …) and publish the port on `127.0.0.1` only. Let the proxy
+  accept uploads of the file limit (nginx: `client_max_body_size 60m;` for the default 50 MB).
+- **Converters should not have outbound network access.** LibreOffice, Ghostscript and the OCR never
   need the network, but they run in the same container as the server, which must reach the JensenLab tagger, STRING
   and Flame. Restrict the container's outbound traffic (host firewall or egress proxy) to those three hosts
   (`TAGGER_URL`, `STRING_URL`, `FLAME_URL`).
@@ -241,62 +244,74 @@ To serve the built web app from the Python server instead, run `npm run build` i
 serves `frontend/dist` when it exists (`ONTHEFLY_STATIC_DIR`). The example files are served from `examples/`
 (`ONTHEFLY_EXAMPLES_DIR`).
 
+### OCR models
+
+OCR uses [RapidOCR](https://github.com/RapidAI/RapidOCR) (Apache-2.0) with PaddleOCR's **PP-OCRv6 small** models on
+ONNX Runtime (CPU). It is a Python dependency, installed by `uv sync`; nothing else is needed. The models (about
+30 MB) are downloaded from the RapidOCR model repository the first time OCR runs, or ahead of time with:
+
+```bash
+cd backend
+uv run python -m onthefly.ocr --download
+```
+
+The Docker image downloads them at build time, so a running container never fetches anything. Document contents
+never leave the server for OCR. Why RapidOCR replaced OCRmyPDF/Tesseract: [OCR benchmark](docs/OCR_BENCHMARK.md).
+
 ### Optional system tools
 
-Some conversions need programs on the server. The server finds them on the `PATH` (or through the variables
-below) and reports which ones are installed in `GET /api/config`; a file that needs a missing tool is refused
-with an explanatory message (HTTP 503), and the web app marks those formats and examples as unavailable.
+Word/RTF documents and PostScript need programs on the server. The server finds them on the `PATH` (or through the
+variables below) and reports which ones are installed in `GET /api/config`; a file that needs a missing tool is
+refused with an explanatory message (HTTP 503), and the web app marks those formats and examples as unavailable.
 
 | Tool | Needed for | Debian/Ubuntu packages | Location setting |
 |---|---|---|---|
-| [OCRmyPDF](https://ocrmypdf.readthedocs.io/) + [Tesseract](https://github.com/tesseract-ocr/tesseract) | images; scanned PDFs (OCR) | `ocrmypdf tesseract-ocr tesseract-ocr-eng` | `OCRMYPDF_BIN` |
-| [Ghostscript](https://www.ghostscript.com/) | `.ps .eps` (OCRmyPDF needs it too) | `ghostscript` | `GS_BIN` |
 | [LibreOffice](https://www.libreoffice.org/) Writer | `.doc .docx .odt .rtf` | `libreoffice-writer` | `SOFFICE_BIN` |
+| [Ghostscript](https://www.ghostscript.com/) | `.ps .eps` | `ghostscript` | `GS_BIN` |
 
-#### Installing them (to enable OCR, Word/RTF and PostScript)
+#### Installing LibreOffice and Ghostscript
 
-**Docker** – nothing to install: the image already contains all three, so `docker compose up` gives a server that
+**Docker** – nothing to install: the image already contains both, so `docker compose up` gives a server that
 handles every format.
 
 **macOS** (with [Homebrew](https://brew.sh/)):
 
 ```bash
-brew install ocrmypdf            # also installs Tesseract (English) and Ghostscript
 brew install --cask libreoffice  # for .doc/.docx/.odt/.rtf
+brew install ghostscript         # for .ps/.eps
 ```
 
-For OCR in languages other than English: `brew install tesseract-lang`. LibreOffice is found in
-`/Applications/LibreOffice.app` automatically.
+LibreOffice is found in `/Applications/LibreOffice.app` automatically.
 
 **Debian / Ubuntu** (and Windows with [WSL](https://learn.microsoft.com/windows/wsl/install)):
 
 ```bash
 sudo apt-get update
-sudo apt-get install ocrmypdf tesseract-ocr tesseract-ocr-eng ghostscript libreoffice-writer
+sudo apt-get install libreoffice-writer ghostscript libgl1 libglib2.0-0
 ```
+
+(`libgl1` and `libglib2.0-0` are needed by OpenCV, which the OCR uses.)
 
 **Fedora / RHEL / Rocky**:
 
 ```bash
-sudo dnf install ocrmypdf tesseract tesseract-langpack-eng ghostscript libreoffice-writer
+sudo dnf install libreoffice-writer ghostscript mesa-libGL
 ```
 
-**Windows without WSL**: use Docker Desktop and the Docker image (above); the converters are not supported
-natively on Windows.
+**Windows without WSL**: use Docker Desktop and the Docker image (above).
 
 Then **restart the OnTheFly server** (it detects the programs at start-up) and check:
 
 ```bash
-ocrmypdf --version && tesseract --version && gs --version && soffice --version
+gs --version && soffice --version
 curl -s http://localhost:8080/api/config   # "converters": {"libreoffice": true, "ocr": true, "ghostscript": true}
 ```
 
-In the app, the image and Office examples are then available, and the *Supported formats* table on the Help page
-shows every format as available. If a program is installed somewhere unusual, point the server to it, e.g.
-`OCRMYPDF_BIN=/opt/ocrmypdf/bin/ocrmypdf` or `SOFFICE_BIN=/opt/libreoffice/program/soffice`.
+If a program is installed somewhere unusual, point the server to it, e.g.
+`SOFFICE_BIN=/opt/libreoffice/program/soffice` or `GS_BIN=/opt/ghostscript/bin/gs`.
 
-Without any of them, OnTheFly still handles PDF files that contain text, spreadsheets (`.xlsx`, `.xls`, `.ods`),
-`.txt`, `.tsv`, `.csv`, `.xml` and pasted text: these are read and rendered to PDF in pure Python with bundled fonts.
+Without them, OnTheFly still handles PDF files (scanned ones too), images, spreadsheets (`.xlsx`, `.xls`, `.ods`),
+`.txt`, `.tsv`, `.csv`, `.xml` and pasted text: these are read in Python, with bundled fonts and the built-in OCR.
 
 ## Configuration
 
@@ -304,11 +319,11 @@ Environment variables of the server:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `ONTHEFLY_MAX_FILE_MB` | `10` | largest accepted file (and pasted text) |
-| `ONTHEFLY_MAX_FILES` | `10` | documents open at a time in the web app |
+| `ONTHEFLY_MAX_FILE_MB` | `50` | largest accepted file (and pasted text) |
+| `ONTHEFLY_MAX_FILES` | `30` | documents open at a time in the web app |
 | `ONTHEFLY_STORAGE_DIR` | system temp dir + `/onthefly` (`/data` in Docker) | uploaded files and their PDFs |
 | `ONTHEFLY_RETENTION_HOURS` | `24` | documents are deleted after this many hours |
-| `ONTHEFLY_MAX_STORAGE_MB` | `2048` | storage quota: new documents are refused (HTTP 507) while the storage directory is full |
+| `ONTHEFLY_MAX_STORAGE_MB` | `10240` | storage quota: new documents are refused (HTTP 507) while the storage directory is full |
 | `ONTHEFLY_CONVERT_TIMEOUT_S` | `180` | time limit of one conversion |
 | `ONTHEFLY_MAX_PDF_MB` | `100` | largest converted PDF that is kept (conversion output can be larger than the input) |
 | `ONTHEFLY_STATIC_DIR` | `../frontend/dist` (`/app/frontend/dist` in Docker) | built web app, served if present |
@@ -317,8 +332,9 @@ Environment variables of the server:
 | `STRING_URL` | `https://string-db.org` | STRING (gene/protein names) |
 | `FLAME_URL` | `https://flame-enrich.org` | Flame 3.0 |
 | `FLAME_PUBLIC_URL` | – | public address of Flame, when `FLAME_URL` is an internal address; workspace links returned by Flame must point to one of the two |
-| `SOFFICE_BIN`, `OCRMYPDF_BIN`, `GS_BIN` | `soffice`, `ocrmypdf`, `gs` | converter programs |
-| `ONTHEFLY_WORKER_MEMORY_MB` | `2048` | memory limit of the worker process that parses PDFs and spreadsheets |
+| `SOFFICE_BIN`, `GS_BIN` | `soffice`, `gs` | converter programs |
+| `ONTHEFLY_WORKER_MEMORY_MB` | `2048` | address-space limit (Linux) of the worker process that parses PDFs and spreadsheets |
+| `ONTHEFLY_OCR_MEMORY_MB` | `8192` | address-space limit (Linux) of the OCR worker (ONNX Runtime reserves much more virtual memory than it uses; image size is capped separately at 60 megapixels) |
 
 Relative paths are resolved against the `backend/` folder. `docker-compose.yml` also reads `ONTHEFLY_HTTP_PORT`
 (host port, default `8080`).
@@ -339,7 +355,7 @@ Uploaded files are treated as untrusted. The server limits what one file or one 
   memory limit (`ONTHEFLY_WORKER_MEMORY_MB`, default 2048).
 - **JSON request bodies** are checked before they are parsed (HTTP 413 above the limit): `/api/annotate` 64 MB,
   `/api/resolve` 512 KB, `/api/flame` 8 MB; pasted text is limited like a file (`ONTHEFLY_MAX_FILE_MB`).
-- **Storage quota**: `ONTHEFLY_MAX_STORAGE_MB` (default 2048) caps the disk used by documents; when it is full, new
+- **Storage quota**: `ONTHEFLY_MAX_STORAGE_MB` (default 10240) caps the disk used by documents; when it is full, new
   documents are refused with HTTP 507 until expired documents are removed by the periodic cleanup.
 - **Tagger**: at most 3 requests to the JensenLab tagger are in flight for the whole server (all users together),
   with retries and back-off, and each annotation request has a 150-second deadline, after which it returns what it

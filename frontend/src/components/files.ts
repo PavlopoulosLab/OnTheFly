@@ -44,7 +44,7 @@ export const FORMAT_GROUPS: FormatGroup[] = [
     label: 'Images',
     extensions: ['.bmp', '.png', '.jpg', '.jpeg', '.tif', '.tiff'],
     conversion:
-      'Text is recognised with OCR (Tesseract) and the image becomes a searchable PDF. Recognition errors are possible, especially in figures and small print.',
+      'Text is recognised with the built-in OCR (RapidOCR, PP-OCRv6), which reads the gene labels of pathway diagrams well; the image becomes a PDF with an invisible text layer. Recognition errors are possible.',
     needs: 'ocr',
   },
   {
@@ -68,7 +68,7 @@ export const SOURCE_FORMAT_LABEL: Record<SourceFormat, string> = {
 
 export const CONVERTER_LABEL: Record<keyof AppConfig['converters'], string> = {
   libreoffice: 'LibreOffice',
-  ocr: 'OCR (OCRmyPDF + Tesseract)',
+  ocr: 'OCR (RapidOCR)',
   ghostscript: 'Ghostscript',
 }
 

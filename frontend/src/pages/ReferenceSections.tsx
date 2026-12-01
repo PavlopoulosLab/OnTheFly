@@ -5,8 +5,8 @@ import type { AppConfig } from '../types'
 import { databasesOf, Section } from './helpParts'
 
 export function FormatsSection({ config }: { config: AppConfig | null }) {
-  const maxFiles = config?.maxFiles ?? 10
-  const maxMB = config?.maxFileMB ?? 10
+  const maxFiles = config?.maxFiles ?? 30
+  const maxMB = config?.maxFileMB ?? 50
   const accepted = config ? new Set(config.acceptedExtensions) : null
   const known = new Set(FORMAT_GROUPS.flatMap((g) => g.extensions))
   const otherExtensions = config ? config.acceptedExtensions.filter((e) => !known.has(e)) : []

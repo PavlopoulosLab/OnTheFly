@@ -5,7 +5,7 @@
 # e.g. ONTHEFLY_HTTP_PORT=9000 or FLAME_URL=https://my-flame.example.org.
 #
 # Network: the server must reach the JensenLab tagger, STRING and Flame (the three URLs below), but the
-# document converters inside the container (LibreOffice, OCRmyPDF/Tesseract, Ghostscript) never need the
+# document converters inside the container (LibreOffice, Ghostscript, RapidOCR) never need the
 # network. They cannot be given a separate "internal: true" network because they run in the same container
 # as the server; on a public server, restrict the container's outbound traffic (host firewall or egress
 # proxy) to the tagger, STRING and Flame hosts.
@@ -18,10 +18,10 @@ services:
       # Behind a reverse proxy on the same host, bind to loopback only: "127.0.0.1:8080:8080".
       - "${ONTHEFLY_HTTP_PORT:-8080}:8080"
     environment:
-      ONTHEFLY_MAX_FILE_MB: ${ONTHEFLY_MAX_FILE_MB:-10}
-      ONTHEFLY_MAX_FILES: ${ONTHEFLY_MAX_FILES:-10}
+      ONTHEFLY_MAX_FILE_MB: ${ONTHEFLY_MAX_FILE_MB:-50}
+      ONTHEFLY_MAX_FILES: ${ONTHEFLY_MAX_FILES:-30}
       ONTHEFLY_RETENTION_HOURS: ${ONTHEFLY_RETENTION_HOURS:-24}
-      ONTHEFLY_MAX_STORAGE_MB: ${ONTHEFLY_MAX_STORAGE_MB:-2048}
+      ONTHEFLY_MAX_STORAGE_MB: ${ONTHEFLY_MAX_STORAGE_MB:-10240}
       ONTHEFLY_CONVERT_TIMEOUT_S: ${ONTHEFLY_CONVERT_TIMEOUT_S:-180}
       ONTHEFLY_MAX_PDF_MB: ${ONTHEFLY_MAX_PDF_MB:-100}
       ONTHEFLY_STORAGE_DIR: /data
@@ -38,7 +38,7 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    # A small init process reaps the LibreOffice/OCRmyPDF child processes; pids_limit caps runaway forks.
+    # A small init process reaps the LibreOffice/Ghostscript/OCR child processes; pids_limit caps runaway forks.
     init: true
     pids_limit: 512
     # Optional: a read-only root file system. Everything the app writes goes to /data, /tmp and the

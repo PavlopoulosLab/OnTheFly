@@ -23,7 +23,7 @@ from .conftest import EXAMPLES, FLAME, STRING, TAGGER, fake_tagger_handler, make
 def test_health_config_organisms(client):
     assert client.get("/api/health").json() == {"status": "ok"}
     config = client.get("/api/config").json()
-    assert config["maxFileMB"] == 10 and config["maxFiles"] == 10
+    assert config["maxFileMB"] == 50 and config["maxFiles"] == 30
     assert ".pdf" in config["acceptedExtensions"] and ".xml" in config["acceptedExtensions"]
     assert all(e.startswith(".") and e == e.lower() for e in config["acceptedExtensions"])
     assert config["converters"] == {"libreoffice": False, "ocr": False, "ghostscript": False}
@@ -395,9 +395,9 @@ EXPECTED_EXAMPLES = [
     ("example_txt.txt", "Simple text file (*.txt)", "Text", None),
     ("example_tab_delimited.tsv", "Tab delimited text file (*.tsv)", "Text", None),
     ("example_comma_delimited.csv", "Comma delimited text file (*.csv)", "Text", None),
-    ("image_file_1.jpg", "Example image 1", "Image", "ocr"),
-    ("image_file_2.jpg", "Example image 2", "Image", "ocr"),
-    ("image_file_3.png", "Example image 3", "Image", "ocr"),
+    ("wp707_dna_damage_response.png", "Example image 1: DNA damage response pathway (WikiPathways WP707)", "Image", "ocr"),
+    ("wp179_cell_cycle.jpg", "Example image 2: Cell cycle pathway (WikiPathways WP179)", "Image", "ocr"),
+    ("wp45_g1_to_s_cell_cycle_control.png", "Example image 3: G1 to S cell cycle control (WikiPathways WP45)", "Image", "ocr"),
 ]
 
 
@@ -412,11 +412,11 @@ def test_examples_catalog(client):
 
 
 def test_examples_availability_follows_converters(tmp_path):
-    converters = Converters(soffice="/usr/bin/soffice", ocrmypdf=None, tesseract=None, gs=None)
+    converters = Converters(soffice="/usr/bin/soffice", gs=None, rapidocr=False)
     with TestClient(create_app(make_settings(tmp_path, converters=converters))) as c:
         available = {i["file"]: i["available"] for i in c.get("/api/examples").json()}
     assert available["msword_example.docx"] and available["rtf_example.rtf"]
-    assert not available["image_file_1.jpg"]
+    assert not available["wp707_dna_damage_response.png"]
 
 
 def test_examples_missing_files_are_not_listed(tmp_path):
@@ -437,7 +437,7 @@ def test_examples_missing_files_are_not_listed(tmp_path):
         ("excel_multi_sheet.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
         ("pdf_file_1.pdf", "application/pdf"),
         ("example_comma_delimited.csv", "text/csv; charset=utf-8"),
-        ("image_file_3.png", "image/png"),
+        ("wp45_g1_to_s_cell_cycle_control.png", "image/png"),
         ("rtf_example.rtf", "application/rtf"),
     ],
 )
@@ -493,7 +493,7 @@ def test_load_example_needing_missing_converter_is_503(client, settings):
     before = set(settings.storage_dir.iterdir()) if settings.storage_dir.exists() else set()
     response = client.post("/api/examples/msword_example.docx/load")
     assert response.status_code == 503 and "LibreOffice" in response.json()["detail"]
-    assert client.post("/api/examples/image_file_1.jpg/load").status_code == 503
+    assert client.post("/api/examples/wp707_dna_damage_response.png/load").status_code == 503
     assert set(settings.storage_dir.iterdir()) == before
 
 

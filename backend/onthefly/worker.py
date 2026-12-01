@@ -8,6 +8,8 @@ supports it; ONTHEFLY_WORKER_MEMORY_MB, default 2048) before touching the file.
 Tasks (paths are relative to the working directory, which is the document's own directory):
   inspect-pdf <pdf>             -> {"ok": true, "pages": int, "has_text": bool, "warnings": [str]}
   spreadsheet <source> <pdf>    -> {"ok": true, "warnings": [str], "sections": [DocumentSection]}
+  ocr-image <image> <pdf>       -> {"ok": true, "lines": int, "pages": int}      (RapidOCR, see ocr.py)
+  ocr-pdf <in.pdf> <out.pdf>    -> {"ok": true, "ocr_pages": int, "pages": int}
 Failures print {"ok": false, "status": int, "message": str} (messages are safe to show to users).
 Exactly one JSON object is printed, on the last line of stdout.
 """
@@ -52,6 +54,15 @@ def _run_task(task: str, args: list[str]) -> dict:
             except SpreadsheetError as exc:
                 return {"ok": False, "status": 422, "message": str(exc)}
             return {"ok": True, "warnings": warnings, "sections": sections}
+        if task in ("ocr-image", "ocr-pdf") and len(args) == 2:
+            from .ocr import OcrError, ocr_image_to_pdf, ocr_pdf
+
+            try:
+                if task == "ocr-image":
+                    return {"ok": True, **ocr_image_to_pdf(Path(args[0]), Path(args[1]))}
+                return {"ok": True, **ocr_pdf(Path(args[0]), Path(args[1]))}
+            except OcrError as exc:
+                return {"ok": False, "status": 422, "message": str(exc)}
     except ConversionError as exc:
         return {"ok": False, "status": exc.status, "message": exc.message}
     except MemoryError:

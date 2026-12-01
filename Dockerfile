@@ -10,7 +10,7 @@
 # Linux capability dropped (see docker-compose.yml).
 #
 # Network: the server itself must reach the JensenLab tagger, STRING and Flame (TAGGER_URL, STRING_URL,
-# FLAME_URL), but the document converters (LibreOffice, OCRmyPDF/Tesseract, Ghostscript) never need the
+# FLAME_URL), but the document converters (LibreOffice, Ghostscript, RapidOCR) never need the
 # network. As both run in this one container, they cannot be cut off from the network separately; on a
 # public server, restrict the container's outbound traffic (host firewall / egress proxy) to those three
 # hosts, so a malicious document cannot make a converter call out anywhere else.
@@ -41,22 +41,19 @@ LABEL org.opencontainers.image.title="OnTheFly" \
       org.opencontainers.image.source="https://github.com/PavlopoulosLab/OnTheFly" \
       org.opencontainers.image.licenses="GPL-3.0-only"
 
-# Optional converters (the server reports which ones it finds in /api/config):
+# Converters (the server reports which ones it finds in /api/config):
 #   LibreOffice  .doc .docx .odt .rtf -> PDF (Writer only: spreadsheets .xls .xlsx .ods are read in
 #                Python with python-calamine and need no LibreOffice)
-#   OCRmyPDF     images and scanned PDFs -> searchable PDF (Tesseract + English data;
-#                pngquant and unpaper are optional OCRmyPDF helpers)
-#   Ghostscript  .ps .eps -> PDF (also required by OCRmyPDF)
+#   Ghostscript  .ps .eps -> PDF
+#   OCR          images and scanned PDFs: RapidOCR with PaddleOCR's PP-OCRv6 models, a Python dependency
+#                (backend/pyproject.toml); OpenCV needs libgl1 and libglib2.0-0.
 # The fonts give LibreOffice metric-compatible replacements for common Office fonts.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
         libreoffice-writer \
         ghostscript \
-        ocrmypdf \
-        tesseract-ocr \
-        tesseract-ocr-eng \
-        pngquant \
-        unpaper \
+        libgl1 \
+        libglib2.0-0 \
         fonts-dejavu \
         fonts-liberation \
  && rm -rf /var/lib/apt/lists/*
@@ -64,7 +61,7 @@ RUN apt-get update \
 # uv pinned to the release that wrote backend/uv.lock (lock format revision 5).
 COPY --from=ghcr.io/astral-sh/uv:0.12.23 /uv /bin/uv
 
-# Use the image's Python 3.12 (not the Debian python3 that ocrmypdf pulls in), never download one,
+# Use the image's Python 3.12 (not a Debian python3 pulled in by a package), never download one,
 # copy files into the venv instead of hard-linking, and precompile bytecode for a faster start.
 ENV UV_PYTHON=/usr/local/bin/python3.12 \
     UV_PYTHON_DOWNLOADS=never \
@@ -81,6 +78,8 @@ RUN uv sync --frozen --no-dev --no-install-project
 
 COPY backend/ ./
 RUN uv sync --frozen --no-dev
+# Download the OCR models (about 30 MB) now, so the running container never fetches them.
+RUN uv run --frozen --no-dev python -m onthefly.ocr --download
 
 COPY --from=frontend /src/frontend/dist /app/frontend/dist
 COPY LICENSE /app/LICENSE

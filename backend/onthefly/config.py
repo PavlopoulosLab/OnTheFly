@@ -93,14 +93,20 @@ def _find_binary(name: str, fallbacks: tuple[str, ...] = ()) -> str | None:
     return None
 
 
+def _rapidocr_installed() -> bool:
+    """OCR is the Python package rapidocr (a dependency, but optional for slim installs)."""
+    import importlib.util
+
+    return importlib.util.find_spec("rapidocr") is not None
+
+
 @dataclass(frozen=True)
 class Converters:
-    """Resolved paths of the optional external converters (None = not installed)."""
+    """The optional converters: LibreOffice and Ghostscript paths (None = not installed), RapidOCR present."""
 
     soffice: str | None
-    ocrmypdf: str | None
-    tesseract: str | None
     gs: str | None
+    rapidocr: bool = False
 
     @property
     def libreoffice(self) -> bool:
@@ -108,8 +114,7 @@ class Converters:
 
     @property
     def ocr(self) -> bool:
-        # OCRmyPDF is only useful with Tesseract next to it.
-        return self.ocrmypdf is not None and self.tesseract is not None
+        return self.rapidocr
 
     @property
     def ghostscript(self) -> bool:
@@ -119,23 +124,22 @@ class Converters:
     def detect(cls) -> "Converters":
         return cls(
             soffice=_find_binary(os.environ.get("SOFFICE_BIN", "soffice"), (_MAC_SOFFICE,)),
-            ocrmypdf=_find_binary(os.environ.get("OCRMYPDF_BIN", "ocrmypdf")),
-            tesseract=_find_binary("tesseract"),
             gs=_find_binary(os.environ.get("GS_BIN", "gs")),
+            rapidocr=_rapidocr_installed(),
         )
 
 
 @dataclass(frozen=True)
 class Settings:
-    max_file_mb: int = 10
-    max_files: int = 10
+    max_file_mb: int = 50
+    max_files: int = 30
     storage_dir: Path = field(default_factory=lambda: Path(tempfile.gettempdir()) / "onthefly")
     retention_hours: int = 24
     convert_timeout_s: int = 180
     static_dir: Path = BACKEND_DIR.parent / "frontend" / "dist"
     examples_dir: Path = BACKEND_DIR.parent / "examples"
     # Total size of everything under storage_dir; new documents are refused (HTTP 507) beyond it.
-    max_storage_mb: int = 2048
+    max_storage_mb: int = 10240
     # Largest converted PDF that is kept (LibreOffice/OCR output can be much larger than the input).
     max_pdf_mb: int = 100
     tagger_url: str = "https://tagger.jensenlab.org"
@@ -171,14 +175,14 @@ class Settings:
             examples_dir = (BACKEND_DIR / examples_dir).resolve()
         public = os.environ.get("FLAME_PUBLIC_URL", "").strip().rstrip("/")
         return cls(
-            max_file_mb=_env_int("ONTHEFLY_MAX_FILE_MB", 10),
-            max_files=_env_int("ONTHEFLY_MAX_FILES", 10),
+            max_file_mb=_env_int("ONTHEFLY_MAX_FILE_MB", 50),
+            max_files=_env_int("ONTHEFLY_MAX_FILES", 30),
             storage_dir=Path(storage) if storage else Path(tempfile.gettempdir()) / "onthefly",
             retention_hours=_env_int("ONTHEFLY_RETENTION_HOURS", 24),
             convert_timeout_s=_env_int("ONTHEFLY_CONVERT_TIMEOUT_S", 180, minimum=5),
             static_dir=static_dir,
             examples_dir=examples_dir,
-            max_storage_mb=_env_int("ONTHEFLY_MAX_STORAGE_MB", 2048),
+            max_storage_mb=_env_int("ONTHEFLY_MAX_STORAGE_MB", 10240),
             max_pdf_mb=_env_int("ONTHEFLY_MAX_PDF_MB", 100),
             tagger_url=os.environ.get("TAGGER_URL", "https://tagger.jensenlab.org").rstrip("/"),
             string_url=os.environ.get("STRING_URL", "https://string-db.org").rstrip("/"),

@@ -31,9 +31,9 @@ CATALOG: tuple[Example, ...] = (
     Example("example_txt.txt", "Simple text file (*.txt)", "Text"),
     Example("example_tab_delimited.tsv", "Tab delimited text file (*.tsv)", "Text"),
     Example("example_comma_delimited.csv", "Comma delimited text file (*.csv)", "Text"),
-    Example("image_file_1.jpg", "Example image 1", "Image"),
-    Example("image_file_2.jpg", "Example image 2", "Image"),
-    Example("image_file_3.png", "Example image 3", "Image"),
+    Example("wp707_dna_damage_response.png", "Example image 1: DNA damage response pathway (WikiPathways WP707)", "Image"),
+    Example("wp179_cell_cycle.jpg", "Example image 2: Cell cycle pathway (WikiPathways WP179)", "Image"),
+    Example("wp45_g1_to_s_cell_cycle_control.png", "Example image 3: G1 to S cell cycle control (WikiPathways WP45)", "Image"),
 )
 _BY_FILE = {e.file: e for e in CATALOG}
 

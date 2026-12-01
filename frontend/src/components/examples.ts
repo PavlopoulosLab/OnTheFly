@@ -29,9 +29,9 @@ export const BUNDLED_EXAMPLES: { file: string; label: string; group: ExampleGrou
   { file: 'example_txt.txt', label: 'Simple text file (*.txt)', group: 'Text', needs: null },
   { file: 'example_tab_delimited.tsv', label: 'Tab delimited text file (*.tsv)', group: 'Text', needs: null },
   { file: 'example_comma_delimited.csv', label: 'Comma delimited text file (*.csv)', group: 'Text', needs: null },
-  { file: 'image_file_1.jpg', label: 'Example image 1', group: 'Image', needs: 'ocr' },
-  { file: 'image_file_2.jpg', label: 'Example image 2', group: 'Image', needs: 'ocr' },
-  { file: 'image_file_3.png', label: 'Example image 3', group: 'Image', needs: 'ocr' },
+  { file: 'wp707_dna_damage_response.png', label: 'Example image 1: DNA damage response pathway (WikiPathways WP707)', group: 'Image', needs: 'ocr' },
+  { file: 'wp179_cell_cycle.jpg', label: 'Example image 2: Cell cycle pathway (WikiPathways WP179)', group: 'Image', needs: 'ocr' },
+  { file: 'wp45_g1_to_s_cell_cycle_control.png', label: 'Example image 3: G1 to S cell cycle control (WikiPathways WP45)', group: 'Image', needs: 'ocr' },
 ]
 
 /** ExampleFile entries for the bundled list, availability judged from the server configuration (if known). */
@@ -60,7 +60,7 @@ export function groupExamples(examples: ExampleFile[]): { group: ExampleGroup; t
 
 const NEEDS_LABEL: Record<NonNullable<ExampleFile['needs']>, string> = {
   libreoffice: 'LibreOffice',
-  ocr: 'OCR (OCRmyPDF and Tesseract)',
+  ocr: 'OCR (RapidOCR)',
   ghostscript: 'Ghostscript',
 }
 

@@ -232,8 +232,8 @@ def test_empty_file_is_rejected(tmp_path):
         ("msword_example.docx", "LibreOffice"),
         ("openoffice_example.odt", "LibreOffice"),
         ("rtf_example.rtf", "LibreOffice"),
-        ("image_file_1.jpg", "OCR"),
-        ("image_file_3.png", "OCR"),
+        ("wp707_dna_damage_response.png", "OCR"),
+        ("wp45_g1_to_s_cell_cycle_control.png", "OCR"),
     ],
 )
 def test_missing_converter_is_503(tmp_path, name, tool):
@@ -365,7 +365,7 @@ def test_converter_output_is_not_shown_to_users(tmp_path, caplog):
     fake = tmp_path / "fake-soffice"
     fake.write_text("#!/bin/sh\necho 'Error: /srv/secret/path/original.docx is broken' >&2\nexit 1\n")
     fake.chmod(0o755)
-    converters = Converters(soffice=str(fake), ocrmypdf=None, tesseract=None, gs=None)
+    converters = Converters(soffice=str(fake), gs=None, rapidocr=False)
     doc = tmp_path / "doc"
     doc.mkdir()
     src = doc / "original.docx"

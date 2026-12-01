@@ -25,14 +25,14 @@ replaces pdf2htmlEX, which is unmaintained and hard to install.
 
 | Input | Conversion (server) | Needs |
 |---|---|---|
-| `.pdf` | passed through; if it has no text layer and OCR is available, OCRmyPDF adds one | (OCRmyPDF optional) |
+| `.pdf` | passed through; pages without text get an invisible OCR text layer (RapidOCR, PP-OCRv6), merged onto the original page | nothing (OCR is a Python dependency) |
 | `.doc .docx .odt .rtf` | LibreOffice `soffice --headless --convert-to pdf` | LibreOffice |
 | `.xls .xlsx .xlsm .ods` | read with python-calamine; every visible, non-empty sheet rendered as a table (fpdf2), each sheet starting on a new page; `DocumentInfo.sections` gives each sheet's page range | nothing |
 | `.txt .tsv .csv .xml` | rendered to PDF in pure Python (fpdf2, bundled DejaVu fonts; CSV/TSV as a table) | nothing |
-| `.bmp .png .jpg .jpeg .tif .tiff` | OCRmyPDF (Tesseract) → searchable PDF | OCRmyPDF, Tesseract |
+| `.bmp .png .jpg .jpeg .tif .tiff` | RapidOCR (PP-OCRv6) → PDF page with the image and an invisible text layer, word by word (`ocr.py`, in the worker) | nothing |
 | `.ps .eps` | Ghostscript `ps2pdf`; OCR if the result has no text | Ghostscript |
 
-Limits: 10 MB per file, 10 documents at a time (`ONTHEFLY_MAX_FILE_MB`, `ONTHEFLY_MAX_FILES`).
+Limits: 50 MB per file, 30 documents at a time (`ONTHEFLY_MAX_FILE_MB`, `ONTHEFLY_MAX_FILES`).
 
 ## Annotation
 
@@ -138,21 +138,22 @@ directory, with a timeout (`ONTHEFLY_CONVERT_TIMEOUT_S`, default 180).
 
 | Variable | Default |
 |---|---|
-| `ONTHEFLY_MAX_FILE_MB` | `10` |
-| `ONTHEFLY_MAX_FILES` | `10` |
+| `ONTHEFLY_MAX_FILE_MB` | `50` |
+| `ONTHEFLY_MAX_FILES` | `30` |
 | `ONTHEFLY_STORAGE_DIR` | system temp dir + `/onthefly` |
 | `ONTHEFLY_RETENTION_HOURS` | `24` |
 | `ONTHEFLY_CONVERT_TIMEOUT_S` | `180` |
-| `ONTHEFLY_MAX_STORAGE_MB` | `2048` (storage quota; 507 when full) |
+| `ONTHEFLY_MAX_STORAGE_MB` | `10240` (storage quota; 507 when full) |
 | `ONTHEFLY_MAX_PDF_MB` | `100` (largest converted PDF kept) |
 | `ONTHEFLY_WORKER_MEMORY_MB` | `2048` (address-space limit of the parsing worker; Linux only) |
+| `ONTHEFLY_OCR_MEMORY_MB` | `8192` (address-space limit of the OCR worker; Linux only) |
 | `ONTHEFLY_STATIC_DIR` | `../frontend/dist` (serves the built web app if present) |
 | `ONTHEFLY_EXAMPLES_DIR` | `../examples` (bundled example files) |
 | `TAGGER_URL` | `https://tagger.jensenlab.org` |
 | `STRING_URL` | `https://string-db.org` |
 | `FLAME_URL` | `https://flame-enrich.org` |
 | `FLAME_PUBLIC_URL` | – (public Flame address when `FLAME_URL` is internal; workspace links must point to one of the two) |
-| `SOFFICE_BIN`, `OCRMYPDF_BIN`, `GS_BIN` | `soffice`, `ocrmypdf`, `gs` |
+| `SOFFICE_BIN`, `GS_BIN` | `soffice`, `gs` |
 
 ## Example files
 
@@ -189,10 +190,10 @@ Uploaded files are untrusted. The server limits what one request or one file can
 | Rendered text pages (text, CSV/TSV, XML, pasted text, spreadsheets) | ≤ ~2,000 pages, ≤ 3,000,000 characters; the rest is cut with a warning | `render.MAX_RENDER_PAGES`, `MAX_TEXT_CHARS` |
 | Tables | ≤ 60,000 cells and ≤ 200 columns per table (14 columns per printed band); spreadsheets ≤ 50 sheets and ≤ 250,000 cells per workbook | `render.MAX_TABLE_CELLS`, `MAX_TABLE_COLUMNS`; `sheets.MAX_SHEETS`, `MAX_WORKBOOK_CELLS` |
 | XML pretty-printing | only up to 1,500,000 characters; larger files are shown as they are | `render.MAX_PRETTY_XML_CHARS` |
-| Parsing in a separate process | pypdf and python-calamine run in `onthefly.worker` with a wall-clock timeout and an address-space limit (`ONTHEFLY_WORKER_MEMORY_MB`, default 2048) | `worker.py` |
+| Parsing in a separate process | pypdf, python-calamine and the OCR (RapidOCR, pypdfium2) run in `onthefly.worker` with a wall-clock timeout and an address-space limit (`ONTHEFLY_WORKER_MEMORY_MB`, default 2048; OCR: `ONTHEFLY_OCR_MEMORY_MB`, default 8192); images over 60 megapixels and TIFFs over 200 pages are refused or cut | `worker.py`, `ocr.py` |
 | Converted PDF size | ≤ `ONTHEFLY_MAX_PDF_MB` (100) | `config.py` |
 | JSON bodies (checked before parsing; 413 above) | `/api/annotate` 64 MB (and ≤ 20,000,000 characters), `/api/resolve` 512 KB (≤ 2,000 ids), `/api/flame` 8 MB (≤ 10 lists, ≤ 20,000 ids per list); pasted text ≤ `ONTHEFLY_MAX_FILE_MB` | `main.BODY_LIMITS` |
-| Storage quota | everything under `ONTHEFLY_STORAGE_DIR` ≤ `ONTHEFLY_MAX_STORAGE_MB` (2048); new documents get 507 when full; expired documents are removed by a periodic cleanup | `main.py`, `storage.py` |
+| Storage quota | everything under `ONTHEFLY_STORAGE_DIR` ≤ `ONTHEFLY_MAX_STORAGE_MB` (10240); new documents get 507 when full; expired documents are removed by a periodic cleanup | `main.py`, `storage.py` |
 | Conversions | at most 3 at a time; each within `ONTHEFLY_CONVERT_TIMEOUT_S` (spreadsheets 120 s) | `main.CONCURRENT_CONVERSIONS` |
 | Tagger | ≤ 3 requests in flight for the whole process (all users together), retries with back-off on 403/429/5xx, and a 150 s deadline per annotation request (it then returns what it has, with a warning) | `tagger.CONCURRENCY`, `DEADLINE_S` |
 

@@ -11,6 +11,9 @@ dependencies = [
   "fpdf2==2.8.2",
   "pypdf>=7.2,<8",
   "python-calamine==0.3.1",
+  "pypdfium2>=4.30",
+  "rapidocr==3.10.0",
+  "onnxruntime>=1.20",
 ]
 
 [dependency-groups]
