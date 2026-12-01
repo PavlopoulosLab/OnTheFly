@@ -33,7 +33,7 @@ export default function About({ config }: { config: AppConfig | null }) {
         <h3>Contact</h3>
         <p>
           For questions, suggestions or bug reports, write to Georgios A. Pavlopoulos (pavlopoulos[at]fleming[dot]gr) or
-          open an issue on <ExtLink href="https://github.com/PavlopoulosLab/OnTheFly/issues">GitHub</ExtLink>.
+          open an issue on <ExtLink href="https://github.com/PavlopoulosLab/OnTheFly">GitHub</ExtLink>.
         </p>
       </section>
 
