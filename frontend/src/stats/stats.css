@@ -1,0 +1,190 @@
+/* Statistics tab. Text uses the app's text tokens; data marks use the blue ramp defined in charts.tsx. */
+.st-root {
+  display: grid;
+  gap: 16px;
+  max-width: 1400px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 16px 24px 32px;
+}
+
+/* Summary figures */
+.st-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+.st-tile {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.st-tile dt {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.st-tile dd {
+  margin: 2px 0 0;
+  display: flex;
+  flex-direction: column;
+}
+.st-tile-value {
+  font-size: 1.6rem;
+  font-weight: 650;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.st-tile-note {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+/* Chart cards */
+.st-card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 12px 14px 14px;
+  min-width: 0;
+}
+.st-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 8px;
+}
+.st-card-head h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+.st-sub {
+  margin: 2px 0 0;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+.st-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.st-btn {
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+.st-btn:hover:not(:disabled) {
+  background: var(--surface-2, #f5f7fa);
+}
+.st-btn[aria-pressed='true'] {
+  background: #eaf2ff;
+  border-color: #86b6ef;
+}
+.st-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.st-control {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+.st-control select {
+  font: inherit;
+  padding: 2px 4px;
+}
+.st-tabs {
+  margin-top: 4px;
+}
+
+.st-chart {
+  width: 100%;
+  min-height: 40px;
+}
+.st-chart-scroll {
+  overflow-x: auto;
+}
+.st-chart svg {
+  display: block;
+}
+.st-mark.is-selectable,
+.st-word.is-selectable {
+  cursor: pointer;
+}
+.st-mark:hover path,
+.st-mark:focus-visible path {
+  filter: brightness(0.88);
+}
+.st-mark:focus-visible,
+.st-word:focus-visible {
+  outline: none;
+}
+.st-mark:focus-visible rect:first-child {
+  stroke: #1f6feb;
+  stroke-width: 2;
+}
+.st-word:hover,
+.st-word:focus-visible {
+  text-decoration: underline;
+}
+
+/* Tooltip */
+.st-tooltip {
+  position: fixed;
+  z-index: 50;
+  max-width: 300px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.15);
+  font-size: 0.8125rem;
+  color: var(--text);
+  pointer-events: none;
+}
+.st-tip-muted {
+  color: var(--muted);
+}
+.st-tip-hint {
+  margin-top: 4px;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+/* Table views */
+.st-table-wrap {
+  overflow: auto;
+  max-height: 480px;
+}
+.st-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+.st-table th,
+.st-table td {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+.st-table thead th {
+  position: sticky;
+  top: 0;
+  background: #f6f8fa;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.st-table tbody tr:nth-child(even) > * {
+  background: rgba(140, 149, 159, 0.06);
+}

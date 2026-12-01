@@ -1,5 +1,6 @@
 import SendToFlame from '../flame/SendToFlame'
 import EntityTable from '../tables/EntityTable'
+import ScopeSwitch from './ScopeSwitch'
 import type { Mention } from '../tables/grouping'
 import type { AppConfig, DocumentSection, LoadedDocument, Organism, ProteinInfo, SelectionProps } from '../types'
 import { effectiveScope as resolveScope, type EntityScope } from './sheets'
@@ -39,39 +40,21 @@ export default function EntityPanel({
   const effectiveScope = resolveScope(scope, docs.length, !!activeDoc, activeSection)
   const scopeDocId = effectiveScope === 'all' ? null : activeDocId
   const scopeSection = effectiveScope === 'sheet' ? activeSection : null
-  const showScope = docs.length > 1 || !!activeSection
   const anyAnnotating = docs.some((d) => d.status === 'annotating' || (d.status === 'ready' && !d.pageTexts))
 
   return (
     <div className="entity-panel-inner">
       <div className="panel-head">
         <h2 className="panel-title">Entities</h2>
-        {showScope && (
-          <div className="segmented" role="radiogroup" aria-label="Show entities of">
-            {activeSection && (
-              <label className={effectiveScope === 'sheet' ? 'is-checked' : ''} title={`Only the sheet “${activeSection.name}”`}>
-                <input type="radio" name="entity-scope" checked={effectiveScope === 'sheet'} onChange={() => onScope('sheet')} />
-                This sheet
-              </label>
-            )}
-            <label className={effectiveScope === 'document' ? 'is-checked' : ''}>
-              <input
-                type="radio"
-                name="entity-scope"
-                checked={effectiveScope === 'document'}
-                onChange={() => onScope('document')}
-                disabled={!activeDoc}
-              />
-              This document
-            </label>
-            {docs.length > 1 && (
-              <label className={effectiveScope === 'all' ? 'is-checked' : ''}>
-                <input type="radio" name="entity-scope" checked={effectiveScope === 'all'} onChange={() => onScope('all')} />
-                All documents
-              </label>
-            )}
-          </div>
-        )}
+        <ScopeSwitch
+          name="entity-scope"
+          label="Show entities of"
+          effectiveScope={effectiveScope}
+          onScope={onScope}
+          activeSection={activeSection}
+          hasActiveDoc={!!activeDoc}
+          docCount={docs.length}
+        />
       </div>
 
       {annotated.length === 0 ? (

@@ -29,8 +29,8 @@ one or many documents to [Flame 3.0](https://flame-enrich.org) in one click for 
   with the arrow keys and pressing Enter) opens a card with its name, identifier and links to the relevant
   databases (STRING, Ensembl, UniProt, GeneCards, PubChem, NCBI Taxonomy, QuickGO, OLS, TISSUES, DISEASES, MGI).
   A colour legend shows the counts per entity type and hides or shows each type.
-- **Document and Entities in parallel tabs**: above the viewer, a **Document** tab shows the annotated document and
-  an **Entities** tab shows the entity tables and the Send to Flame panel; switching keeps your place in the
+- **Document, Entities and Statistics in parallel tabs**: above the viewer, a **Document** tab shows the annotated
+  document, an **Entities** tab the entity tables and the Send to Flame panel, and a **Statistics** tab the charts; switching keeps your place in the
   document, and clicking a mention in a table jumps back to it.
 - **Entity tables, all together and per category**: an **All sources** tab lists every extracted term in one table,
   and one tab per category (Genes/proteins, Chemicals, Organisms, Gene Ontology, Tissues, Diseases & phenotypes,
@@ -43,6 +43,10 @@ one or many documents to [Flame 3.0](https://flame-enrich.org) in one click for 
   **Ambiguous matches** (one name, several candidate entities) are grouped and flagged, and each candidate can be
   selected on its own. **Select all / none** act on the rows shown; a mention count jumps to the mention in the
   document; **Download CSV** saves the table, including each identifier's link.
+- **Statistics of the extracted terms**: a **Statistics** tab with summary figures, a bar chart of the entity
+  types, ranked bars of the most frequent terms (top 10–50, by mentions or by number of documents/sheets, per
+  category), a **word cloud** sized by frequency, and a heat map of the terms shared by several documents and
+  sheets. Hover for details, click a bar or word to select it, and download every chart as SVG or its data as CSV.
 - **Send many documents to Flame 3.0 at once**: tick any number of documents and worksheets (or Select all) and
   send their selected genes in **one** request. Flame opens **one workspace** with **one list per document/sheet**,
   or with **one merged list**, as you choose.

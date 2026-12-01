@@ -52,6 +52,7 @@ import type {
   ProteinInfo,
   RefKey,
 } from './types'
+import Statistics from './stats/Statistics'
 import PdfViewer from './viewer/PdfViewer'
 
 /** Uploads converted in parallel (conversion with LibreOffice or OCR is heavy on the server). */
@@ -640,6 +641,27 @@ export default function App() {
                       organisms={organisms}
                       config={config}
                     />
+                  </div>
+                  <div
+                    id={VIEW_PANEL_ID('statistics')}
+                    role="tabpanel"
+                    aria-labelledby={VIEW_TAB_ID('statistics')}
+                    className={`view-pane view-pane-entities${mainView === 'statistics' ? '' : ' is-hidden'}`}
+                    aria-hidden={mainView !== 'statistics'}
+                  >
+                    {/* Rendered only while shown: the charts measure their width. */}
+                    {mainView === 'statistics' && (
+                      <Statistics
+                        docs={docs}
+                        activeDocId={activeDocId}
+                        activeSection={activeSection}
+                        scope={scope}
+                        onScope={setScope}
+                        proteinInfo={proteinInfo}
+                        selected={selected}
+                        onSelect={onSelect}
+                      />
+                    )}
                   </div>
                 </div>
               </>

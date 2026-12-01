@@ -31,6 +31,7 @@ const SECTIONS = [
   { id: 'help-viewer', title: 'Reading an annotated document' },
   { id: 'help-categories', title: 'Entity types, colours and databases' },
   { id: 'help-tables', title: 'Entity tables: tabs, duplicates and ambiguous matches' },
+  { id: 'help-stats', title: 'Statistics: frequencies, bar charts and word cloud' },
   { id: 'help-selection', title: 'Selecting genes and other entities' },
   { id: 'help-send', title: 'Sending genes to Flame (one or many documents)' },
   { id: 'help-privacy', title: 'Privacy' },
@@ -156,6 +157,10 @@ export default function Help({ config, organisms, examples }: HelpProps) {
             <em>Download CSV</em> saves the current tab.
           </li>
           <li>
+            <strong>Look at the statistics</strong> in the <em>Statistics</em> tab: bar charts of the entity types and
+            of the most frequent terms, a word cloud, and the terms shared by several documents.
+          </li>
+          <li>
             <strong>Select genes/proteins</strong> with the check boxes, with <em>Select all</em> /{' '}
             <em>Select none</em>, or in the hover cards, and <strong>send them to Flame 3.0</strong>: tick the documents
             and sheets whose genes you want and send them all in one go.
@@ -262,6 +267,48 @@ export default function Help({ config, organisms, examples }: HelpProps) {
             <strong>Ambiguous matches are grouped and flagged.</strong> When a text matches several entities (for example
             “COX-2”, which can stand for more than one protein), its mentions form one row marked as ambiguous. Expand the
             row to see each candidate with its own identifier and links, and select the right one(s) individually.
+          </li>
+        </ul>
+      </Section>
+
+      <Section id="help-stats" title="Statistics: frequencies, bar charts and word cloud">
+        <p>
+          The <em>Statistics</em> tab, next to <em>Document</em> and <em>Entities</em>, summarises the terms found, for
+          the current sheet, the current document or all documents (the same choice as in the <em>Entities</em> tab).
+          The counts are those of the entity table: one entity per row, with repeated mentions and synonyms merged.
+        </p>
+        <ul>
+          <li>
+            <strong>Summary figures</strong>: distinct entities, mentions, genes/proteins, terms mentioned more than
+            once, ambiguous matches, and the number of documents/sheets with entities.
+          </li>
+          <li>
+            <strong>Entity types</strong>: a bar chart of the number of distinct entities of each type (genes/proteins,
+            chemicals, diseases…).
+          </li>
+          <li>
+            <strong>Most frequent terms</strong>: the top 10, 20, 30 or 50 terms as ranked bars, by number of mentions
+            or, across documents and sheets, by the number of documents/sheets they occur in. Each bar is tagged with
+            the entity type. Use the <em>All sources</em> / per-type tabs above it to rank one type only, e.g. the most
+            frequent genes or diseases.
+          </li>
+          <li>
+            <strong>Word cloud</strong> of the 80 most frequent terms of the chosen tab: the larger and darker a word,
+            the more often it is mentioned.
+          </li>
+          <li>
+            <strong>Terms shared by documents</strong> (with <em>All documents</em> and two or more documents or
+            sheets): a heat map of the most mentioned terms that occur in more than one document/sheet, with the number
+            of mentions in each.
+          </li>
+          <li>
+            Hover over a bar, word or cell for details. <strong>Click a bar or a word to select that entity</strong>{' '}
+            (for example the most frequent genes, to send them to Flame); ambiguous terms are chosen in the{' '}
+            <em>Entities</em> tab.
+          </li>
+          <li>
+            Every chart has a <em>Table</em> button (the same data as a table), and downloads as <em>SVG</em> (for
+            figures and slides) and <em>CSV</em> (for spreadsheets).
           </li>
         </ul>
       </Section>
