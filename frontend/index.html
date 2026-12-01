@@ -10,13 +10,13 @@
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#161b22" media="(prefers-color-scheme: dark)" />
     <script>
-      // Apply the saved light/dark theme (or the system's) before the page is drawn, to avoid a flash (see src/theme.ts).
+      // Apply the saved theme before the page is drawn, to avoid a flash (see src/theme.ts). Light is the default.
       ;(function () {
         var pref = null
         try {
           pref = localStorage.getItem('onthefly-theme')
         } catch (e) {}
-        var dark = pref === 'dark' || (pref !== 'light' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches)
+        var dark = pref === 'dark' || (pref === 'system' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches)
         document.documentElement.dataset.theme = dark ? 'dark' : 'light'
         document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
       })()

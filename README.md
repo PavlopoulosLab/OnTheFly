@@ -52,7 +52,7 @@ one or many documents to [Flame 3.0](https://flame-enrich.org) in one click for 
   every change. Jaccard (shared distinct terms) or cosine (weighted by mentions); one heatmap for the ticked
   categories or one per category; documents in tab order or clustered so that similar documents sit together.
   Click a cell to list the terms two documents share and select them (e.g. the shared genes, to send to Flame).
-- **Light and dark mode**: a header switch for System / Light / Dark (remembered per browser); every panel, table,
+- **Light and dark mode**: light by default, with a header switch for Light / Dark / System (remembered per browser); every panel, table,
   popup, chart and heatmap has colours chosen for each theme, the dark theme shows a light-lettered logo, and
   document pages stay white like paper.
 - **Send many documents to Flame 3.0 at once**: tick any number of documents and worksheets (or Select all) and

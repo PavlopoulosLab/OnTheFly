@@ -172,8 +172,9 @@ export default function Help({ config, organisms, examples }: HelpProps) {
             <em>Re-annotate</em> to annotate all documents again with the new settings.
           </li>
           <li>
-            <strong>Light or dark?</strong> The button at the top right switches between <em>System</em> (follows your
-            computer's setting), <em>Light</em> and <em>Dark</em>; your choice is remembered in this browser. Document
+            <strong>Light or dark?</strong> OnTheFly opens in the light theme. The button at the top right switches
+            between <em>Light</em>, <em>Dark</em> and <em>System</em> (follows your computer's setting); your choice is
+            remembered in this browser. Document
             pages stay white, like paper, so that the highlights keep their colours; charts and heat maps use colours
             chosen for each theme, and their SVG downloads look as on screen.
           </li>

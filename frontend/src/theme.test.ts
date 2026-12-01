@@ -15,12 +15,14 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('theme preference', () => {
-  it('defaults to following the system and reads a saved choice', () => {
-    expect(readPref()).toBe('system')
+  it('defaults to light and reads a saved choice', () => {
+    expect(readPref()).toBe('light')
     localStorage.setItem('onthefly-theme', 'dark')
     expect(readPref()).toBe('dark')
-    localStorage.setItem('onthefly-theme', 'nonsense')
+    localStorage.setItem('onthefly-theme', 'system')
     expect(readPref()).toBe('system')
+    localStorage.setItem('onthefly-theme', 'nonsense')
+    expect(readPref()).toBe('light')
   })
 
   it('resolves "system" with prefers-color-scheme', () => {

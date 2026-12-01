@@ -14,7 +14,8 @@ interface HeaderProps {
   onThemePref: (pref: ThemePref) => void
 }
 
-const NEXT_PREF: Record<ThemePref, ThemePref> = { system: 'light', light: 'dark', dark: 'system' }
+// Light (the default) → Dark → System (follow the computer) → Light.
+const NEXT_PREF: Record<ThemePref, ThemePref> = { light: 'dark', dark: 'system', system: 'light' }
 const PREF_LABEL: Record<ThemePref, string> = { system: 'System', light: 'Light', dark: 'Dark' }
 const PREF_ICON: Record<ThemePref, string> = { system: '◐', light: '☀', dark: '☾' }
 

@@ -1,4 +1,4 @@
-// Light / dark theme. The preference ("system", "light" or "dark") is kept in localStorage; the effective theme is
+// Light / dark theme. Light is the default; the preference ("light", "dark" or "system") is kept in localStorage; the effective theme is
 // written to <html data-theme="light|dark"> (index.html does this before the app loads, so there is no flash).
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 
@@ -8,18 +8,19 @@ export type Theme = 'light' | 'dark'
 const KEY = 'onthefly-theme'
 const QUERY = '(prefers-color-scheme: dark)'
 
+/** The saved preference; light when nothing (or something unknown) is saved. */
 export function readPref(): ThemePref {
   try {
     const v = localStorage.getItem(KEY)
-    return v === 'light' || v === 'dark' ? v : 'system'
+    return v === 'dark' || v === 'system' ? v : 'light'
   } catch {
-    return 'system'
+    return 'light'
   }
 }
 
 function savePref(pref: ThemePref) {
   try {
-    if (pref === 'system') localStorage.removeItem(KEY)
+    if (pref === 'light') localStorage.removeItem(KEY)
     else localStorage.setItem(KEY, pref)
   } catch {
     /* private mode or blocked storage: the choice lasts for this page only */
