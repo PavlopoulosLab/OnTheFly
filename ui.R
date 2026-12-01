@@ -13,7 +13,7 @@ ui <- shinyUI(
         tags$style(".main-header .logo {height:80px;}"),
         tags$head(tags$script(src = "cookies.js")),
       ),
-      title = tags$a(href="",tags$img(src="images/logo.png")),
+      title = tags$a(href="", tags$img(src="images/logo.svg", height = "80", alt = "OnTheFly 2.0")),
       titleWidth = 500
     ),
     sidebar = dashboardSidebar(

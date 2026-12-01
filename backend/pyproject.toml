@@ -1,0 +1,29 @@
+[project]
+name = "onthefly"
+version = "3.0.0"
+description = "OnTheFly 3.0: biomedical named-entity recognition in documents (text-mining service)"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi==0.115.6",
+  "uvicorn[standard]==0.32.1",
+  "python-multipart==0.0.19",
+  "httpx==0.28.1",
+  "fpdf2==2.8.2",
+  "pypdf==5.1.0",
+]
+
+[dependency-groups]
+dev = ["pytest==8.3.4", "respx==0.21.1"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["onthefly*"]
+
+[tool.setuptools.package-data]
+onthefly = ["data/*.json", "fonts/*.ttf"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,147 @@
+# OnTheFly 3.0 architecture
+
+OnTheFly 3.0 keeps the text-mining part of OnTheFly 2.0 and drops everything else. The R/Shiny
+application, functional enrichment (g:Profiler, aGOtool), publication enrichment and the STRING/STITCH
+network viewers are gone. Gene lists are sent to [Flame 3.0](https://flame-enricher.org), which does the
+functional enrichment.
+
+```
+browser (React + TypeScript, Vite)                    server (Python, FastAPI)
+---------------------------------                    ------------------------
+upload file / paste text  ───────────────────────▶  POST /api/documents        convert anything to PDF
+pdf.js renders PDF pages + text layer  ◀──────────  GET  /api/documents/{id}/pdf
+page texts (exact pdf.js strings)  ──────────────▶  POST /api/annotate          JensenLab tagger GetHTML
+highlights + hover popups + tables  ◀────────────   matches (offsets) + entity candidates
+protein ids  ────────────────────────────────────▶  POST /api/resolve           STRING get_string_ids (names)
+selected genes  ─────────────────────────────────▶  POST /api/flame             Flame POST /api/legacy → link
+```
+
+## Why PDF + pdf.js
+
+Every format is turned into a PDF on the server and displayed with pdf.js in the browser, so the page
+looks like the original (fonts, columns, tables, figures). pdf.js draws a transparent text layer over each
+page; that text is what gets annotated, so highlight positions line up with the rendered words. This
+replaces pdf2htmlEX, which is unmaintained and hard to install.
+
+| Input | Conversion (server) | Needs |
+|---|---|---|
+| `.pdf` | passed through; if it has no text layer and OCR is available, OCRmyPDF adds one | (OCRmyPDF optional) |
+| `.doc .docx .odt .rtf .xls .xlsx .ods` | LibreOffice `soffice --headless --convert-to pdf` | LibreOffice |
+| `.txt .tsv .csv .xml` | rendered to PDF in pure Python (fpdf2, bundled DejaVu fonts; CSV/TSV as a table) | nothing |
+| `.bmp .png .jpg .jpeg .tif .tiff` | OCRmyPDF (Tesseract) → searchable PDF | OCRmyPDF, Tesseract |
+| `.ps .eps` | Ghostscript `ps2pdf`; OCR if the result has no text | Ghostscript |
+
+Limits: 10 MB per file, 10 documents at a time (`ONTHEFLY_MAX_FILE_MB`, `ONTHEFLY_MAX_FILES`).
+
+## Annotation
+
+The browser extracts each page's text with pdf.js exactly as the text layer will show it: for every
+`textContent` item, append `item.str`, then `"\n"` if `item.hasEOL`. Offsets in the API are UTF-16 code
+unit offsets into that page string (JavaScript string indices).
+
+The server sends each page (HTML-escaped) to `https://tagger.jensenlab.org/GetHTML`. The tagger returns the
+same text with every match wrapped in `<span class="reflect_match" ... showReflectPopup('<key>', ...)>`
+and appends `<div class="reflect_entities">` with `<span name="<key>">type.id;type.id</span>` per key.
+Removing the spans and unescaping gives back the original text byte for byte, so match offsets are exact.
+A key with more than one `type.id` is an **ambiguous** match (e.g. "COX-2" → two Ensembl proteins).
+Synonyms share a key ("p53" and "TP53").
+
+Python computes offsets in Unicode code points; the server converts them to UTF-16 offsets before
+returning them (characters outside the BMP count as 2).
+
+Tagger type codes → categories (`frontend/src/categories.ts` is the single source of truth in the UI):
+
+| Category key | Tagger code | Label | Highlight colour |
+|---|---|---|---|
+| `protein` | the organism's NCBI taxonomy id (e.g. 9606) | Gene / protein | `#FB8072` |
+| `chemical` | -1 | Chemical compound | `#FDB462` |
+| `organism` | -2 | Organism | `#FFFFB3` |
+| `go_bp` | -21 | GO biological process | `#D9D9D9` |
+| `go_cc` | -22 | GO cellular component | `#D9D9D9` |
+| `go_mf` | -23 | GO molecular function | `#D9D9D9` |
+| `tissue` | -25 | Tissue | `#8DD3C7` |
+| `disease` | -26 | Disease | `#80B1D3` |
+| `environment` | -27 | Environment (ENVO) | `#B3DE69` |
+| `apo` | -28 | APO phenotype | `#80B1D3` |
+| `fypo` | -29 | FYPO phenotype | `#80B1D3` |
+| `mpheno` | -30 | MPheno phenotype | `#80B1D3` |
+| `nbo` | -31 | NBO behaviour | `#80B1D3` |
+| `mammalian_phenotype` | -36 | Mammalian phenotype | `#80B1D3` |
+
+`type.id` is split at the first `.`: `9606.ENSP00000269305` → type 9606, id `ENSP00000269305`;
+`-1.CIDs00002244` → type -1, id `CIDs00002244`. A positive type is always a protein of that organism.
+
+## Duplicates and ambiguity (tables)
+
+- A **mention** is one highlighted match: document, page, offsets, key, surface text.
+- **Unambiguous** keys (one candidate) are grouped by identifier (`type:id`). Different surface forms and
+  keys that resolve to the same identifier land in one row, with mention counts per surface form
+  ("p53 ×3, TP53 ×1") and per document.
+- **Ambiguous** keys (two or more candidates) are grouped by their candidate set. Each ambiguous row is
+  flagged and expands to one sub-row per candidate; candidates are selected individually and are never
+  selected by "Select all" unless the user opts in.
+- Selection is per identifier (`type:id`), shared by the tables and the document popups.
+
+## Sending to Flame
+
+Only gene/protein identifiers can be sent. The server posts to Flame's v2-compatible endpoint
+`POST {FLAME_URL}/api/legacy` with body `{"<list name>": ["ENSP…", …], …, "organism": <taxid>}`. Flame
+creates a fresh anonymous workspace, resolves the identifiers itself (`USERINPUT`), and returns
+`{"workspace": "…", "url": "…/w/<id>", "lists": […]}`; the browser opens that link. The call goes through
+the OnTheFly server because Flame sends no CORS headers. Lists: one per document (named after the
+document) or one merged list (user's choice). Organisms Flame does not support are flagged in the UI
+(`organisms.json` → `inFlame`).
+
+## REST API (server)
+
+All JSON; errors are `{"detail": "<human readable message>"}` with a 4xx/5xx status.
+
+| Method & path | Body / params | Response |
+|---|---|---|
+| `GET /api/config` | – | `AppConfig` |
+| `GET /api/organisms` | – | `Organism[]` |
+| `POST /api/documents` | multipart `file` | `DocumentInfo` (201); 413 too large, 415 unsupported type, 422 conversion failed, 503 converter not installed |
+| `POST /api/documents/text` | `{"name"?: str, "text": str}` | `DocumentInfo` (201) |
+| `GET /api/documents/{id}/pdf` | – | `application/pdf` |
+| `DELETE /api/documents/{id}` | – | 204 |
+| `POST /api/annotate` | `AnnotateRequest` | `AnnotateResponse`; 502 if the tagger fails |
+| `POST /api/resolve` | `{"taxid": int, "ids": [str]}` | `{"proteins": {id: {"id","name","annotation"}}}` (best effort; missing ids are omitted) |
+| `POST /api/flame` | `FlameRequest` | `FlameResponse`; 502 with Flame's message if Flame refuses or is unreachable |
+| `GET /api/health` | – | `{"status": "ok"}` |
+
+The TypeScript shapes are in `frontend/src/types.ts` and are authoritative for both sides.
+
+Stored files live under `ONTHEFLY_STORAGE_DIR` (default: a temp dir) as `<uuid>/original.<ext>` and
+`<uuid>/document.pdf`, and are deleted after `ONTHEFLY_RETENTION_HOURS` (default 24). Uploaded file
+names are never passed to a shell: converters run with argument lists, inside the document's own
+directory, with a timeout (`ONTHEFLY_CONVERT_TIMEOUT_S`, default 180).
+
+## Configuration (environment variables)
+
+| Variable | Default |
+|---|---|
+| `ONTHEFLY_MAX_FILE_MB` | `10` |
+| `ONTHEFLY_MAX_FILES` | `10` |
+| `ONTHEFLY_STORAGE_DIR` | system temp dir + `/onthefly` |
+| `ONTHEFLY_RETENTION_HOURS` | `24` |
+| `ONTHEFLY_CONVERT_TIMEOUT_S` | `180` |
+| `ONTHEFLY_STATIC_DIR` | `../frontend/dist` (serves the built web app if present) |
+| `TAGGER_URL` | `https://tagger.jensenlab.org` |
+| `STRING_URL` | `https://string-db.org` |
+| `FLAME_URL` | `https://flame-enricher.org` |
+| `SOFFICE_BIN`, `OCRMYPDF_BIN`, `GS_BIN` | `soffice`, `ocrmypdf`, `gs` |
+
+## Layout
+
+```
+backend/onthefly/   FastAPI app: main.py (routes), config.py, storage.py, convert.py, tagger.py,
+                    resolve.py (STRING), flame.py, data/organisms.json, fonts/
+backend/tests/      pytest (tagger parsing, offsets, conversion of text formats, Flame client, API)
+frontend/src/       types.ts, api.ts, categories.ts (shared contract)
+                    viewer/   pdf.js viewer, highlighting, hover popups
+                    tables/   grouping.ts (duplicates/ambiguity), links.ts (database links), EntityTable
+                    flame/    SendToFlame panel
+                    pages/    Help, About
+                    App.tsx, main.tsx, styles.css, components/ (header, upload, document list, options)
+examples/           example input files
+```

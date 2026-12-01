@@ -62,7 +62,7 @@ on.upload_new <- function(upload, session){
 
         img_info <- strsplit(system(sprintf('wsl identify -format "%%x,%%y,%%w,%%h" www/tmp/%s.%s', id, ext), intern=TRUE), ",")
         spl_x <- strsplit(img_info[[1]][1], " ")
-        spl_y <- strsplit(img_info[[1]][1], " ")
+        spl_y <- strsplit(img_info[[1]][2], " ")
         res_x <- as.integer(spl_x[[1]][1])
         res_y <- as.integer(spl_y[[1]][1])
         width <- as.integer(img_info[[1]][3])
@@ -348,10 +348,10 @@ csv.entities <- function (entities) {
       paste0("<a href='", sprintf('https://www.brenda-enzymes.org/ontology.php?f[id_tree][type]=&f[id_tree][value]=&parent_ids_string=&ontology_id=3&f[term][type]=2&f[term][value]=&f[definition][type]=2&f[definition][value]=&f[id][type]=2&f[id][value]=%s&f[tissue_link][type]=1&f[tissue_link][value]=1', BTO), "' target = '_blank'>", csv$Identifier[grep("^BTO", csv$Identifier)], "</a>"),
       paste0("<a href='", sprintf('https://www.ebi.ac.uk/ols/search?q=%s&ontology=doid', DOID), "' target = '_blank'>", csv$Identifier[grep("^DOID", csv$Identifier)], "</a>"),
       paste0("<a href='", sprintf('https://www.ebi.ac.uk/ols/search?q=%s&ontology=envo', csv$Identifier[grep("^ENVO", csv$Identifier)]), "' target = '_blank'>", csv$Identifier[grep("^ENVO", csv$Identifier)], "</a>"),
-      paste0("<a href='", sprintf('https://www.ebi.ac.uk/ols/ontologies/apo/terms?iri=http%3A%2F%2Fpurl.obolibrary.org%2Fobo%2FAPO_%s', APO), "' target = '_blank'>", csv$Identifier[grep("^APO", csv$Identifier)], "</a>"),
-      paste0("<a href='", sprintf('https://www.ebi.ac.uk/ols/ontologies/fypo/terms?iri=http%3A%2F%2Fpurl.obolibrary.org%2Fobo%2FFYPO_%S', FYPO), "' target = '_blank'>", csv$Identifier[grep("^FYPO", csv$Identifier)], "</a>"),
-      paste0("<a href='", sprintf('https://www.ebi.ac.uk/ols/ontologies/mp/terms?iri=http%3A%2F%2Fpurl.obolibrary.org%2Fobo%2FPR_%S', PR), "' target = '_blank'>", csv$Identifier[grep("^PR", csv$Identifier)], "</a>"),
-      paste0("<a href='", sprintf('https://www.ebi.ac.uk/ols/ontologies/nbo/terms?iri=http%3A%2F%2Fpurl.obolibrary.org%2Fobo%2FNBO_%S', NBO), "' target = '_blank'>", csv$Identifier[grep("^NBO", csv$Identifier)], "</a>"),
+      paste0("<a href='", sprintf('https://www.ebi.ac.uk/ols/ontologies/apo/terms?iri=http%%3A%%2F%%2Fpurl.obolibrary.org%%2Fobo%%2FAPO_%s', APO), "' target = '_blank'>", csv$Identifier[grep("^APO", csv$Identifier)], "</a>"),
+      paste0("<a href='", sprintf('https://www.ebi.ac.uk/ols/ontologies/fypo/terms?iri=http%%3A%%2F%%2Fpurl.obolibrary.org%%2Fobo%%2FFYPO_%s', FYPO), "' target = '_blank'>", csv$Identifier[grep("^FYPO", csv$Identifier)], "</a>"),
+      paste0("<a href='", sprintf('https://www.ebi.ac.uk/ols/ontologies/mp/terms?iri=http%%3A%%2F%%2Fpurl.obolibrary.org%%2Fobo%%2FPR_%s', PR), "' target = '_blank'>", csv$Identifier[grep("^PR", csv$Identifier)], "</a>"),
+      paste0("<a href='", sprintf('https://www.ebi.ac.uk/ols/ontologies/nbo/terms?iri=http%%3A%%2F%%2Fpurl.obolibrary.org%%2Fobo%%2FNBO_%s', NBO), "' target = '_blank'>", csv$Identifier[grep("^NBO", csv$Identifier)], "</a>"),
       paste0("<a href='", sprintf('http://www.informatics.jax.org/vocab/mp_ontology/%s', csv$Identifier[grep("^MP", csv$Identifier)]), "' target = '_blank'>", csv$Identifier[grep("^MP", csv$Identifier)], "</a>"),
       paste0("<a href='", sprintf('https://www.ensembl.org/id/%s', csv$Identifier[grep("^ENS", csv$Identifier)]), "' target = '_blank'>", csv$Identifier[grep("^ENS", csv$Identifier)], "</a>"),
       paste0("<a href='", sprintf('http://ensemblgenomes.org/id/%s', csv$Identifier[grep("^FBpp", csv$Identifier)]), "' target = '_blank'>", csv$Identifier[grep("^FBpp", csv$Identifier)], "</a>"))

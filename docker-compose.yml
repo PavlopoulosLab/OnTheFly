@@ -1,0 +1,28 @@
+# OnTheFly 3.0
+#   docker compose up -d      then open http://localhost:8080
+#
+# Every setting can be overridden from the shell or from a .env file next to this file,
+# e.g. ONTHEFLY_HTTP_PORT=9000 or FLAME_URL=https://my-flame.example.org.
+services:
+  onthefly:
+    build: .
+    image: onthefly:3.0.0
+    container_name: onthefly
+    ports:
+      # Behind a reverse proxy on the same host, bind to loopback only: "127.0.0.1:8080:8080".
+      - "${ONTHEFLY_HTTP_PORT:-8080}:8080"
+    environment:
+      ONTHEFLY_MAX_FILE_MB: ${ONTHEFLY_MAX_FILE_MB:-10}
+      ONTHEFLY_MAX_FILES: ${ONTHEFLY_MAX_FILES:-10}
+      ONTHEFLY_RETENTION_HOURS: ${ONTHEFLY_RETENTION_HOURS:-24}
+      ONTHEFLY_CONVERT_TIMEOUT_S: ${ONTHEFLY_CONVERT_TIMEOUT_S:-180}
+      ONTHEFLY_STORAGE_DIR: /data
+      TAGGER_URL: ${TAGGER_URL:-https://tagger.jensenlab.org}
+      STRING_URL: ${STRING_URL:-https://string-db.org}
+      FLAME_URL: ${FLAME_URL:-https://flame-enricher.org}
+    volumes:
+      - onthefly-data:/data
+    restart: unless-stopped
+
+volumes:
+  onthefly-data:

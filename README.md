@@ -1,222 +1,244 @@
-# OnTheFly<sup>2.0</sup>
+<p align="center"><img src="frontend/public/logo.svg" alt="OnTheFly logo" width="560"></p>
 
-A text-mining web application for automated named entity recognition, document annotation, network and functional enrichment analysis
+# OnTheFly 3.0
 
-----
+OnTheFly is a web application that finds biomedical entities in documents. Upload your files or paste text,
+read each document in its original layout with the recognised entities highlighted, and collect the genes,
+proteins, chemicals and other terms in sortable tables. Selected genes go to
+[Flame 3.0](https://flame-enricher.org) in one click for functional enrichment.
 
-## Table of Contents
+- **Upload or paste**: PDF, Office documents, spreadsheets, flat text, images, PostScript and XML files, or pasted
+  text (see [Supported formats and limits](#supported-formats-and-limits)).
+- **Layout-preserving view**: every document is converted to PDF on the server and shown with
+  [pdf.js](https://mozilla.github.io/pdf.js/), so fonts, columns, tables and figures look as in the original.
+  Scanned PDFs and images are made searchable with OCR.
+- **Highlighted entities with hover popups**: genes/proteins of the chosen organism, chemical compounds,
+  organisms, Gene Ontology terms (biological process, cellular component, molecular function), tissues,
+  diseases, environments and phenotypes (APO, FYPO, MPheno, NBO, Mammalian Phenotype) are recognised by the
+  [JensenLab tagger](https://jensenlab.org/) and coloured by category. Hovering over a match shows its identifier
+  and links to the relevant databases (STRING, Ensembl, UniProt, GeneCards, PubChem, NCBI Taxonomy, QuickGO,
+  OLS, TISSUES, DISEASES, MGI).
+- **Grouped, sortable tables**: one table per category. Duplicates are grouped: different spellings of the
+  same entity ("p53", "TP53") share one row with mention counts per spelling and per document. Ambiguous
+  matches (one name, several candidate entities) are grouped and flagged, and each candidate can be selected
+  on its own.
+- **Send genes to Flame 3.0**: select all, none or individual genes, in the tables or in the document popups,
+  and send them to Flame as one merged list or as one list per document.
 
-1 [Overview](#overview)
+## Functional enrichment with Flame 3.0
 
-2 [Requirements](#requirements)
-  * [System Requirements](#system-requirements)
-  * [List of required R libraries](#list-of-required-r-libraries)
+<img src="frontend/public/flame-logo.png" alt="Flame 3.0 logo" width="90" align="left">
 
-3 [Installation Instructions](#installation-instructions)
-  * [On Linux](#on-linux)
-  * [On Windows](#on-windows)
-    + [Pure WSL installation](#pure-wsl-installation)
-	+ [Hybrid Windows and WSL installation](#hybrid-windows-and-wsl-installation)
-  * [Run using Docker](#run-using-docker)
+**[Flame 3.0](https://flame-enricher.org) now takes care of functional enrichment.** OnTheFly sends the selected
+genes to Flame's API, which creates a new workspace with your lists and returns its link; OnTheFly opens it in a
+new tab. No account is needed.
 
-4 [Advanced configuration operations](#advanced-configuration-operations)
- - [Change file size and number limitations](#change-file-size-and-number-limitations)
- - [Deploy using shiny-server](#deploy-using-shiny-server)
+In Flame you can analyse the lists with eight established enrichment tools (g:Profiler, STRING, Enrichr,
+WebGestalt, PANTHER, GeneCodis, Reactome, clusterProfiler) for over-representation or gene set enrichment, run
+literature enrichment (PubMed, GeneSigDB, Rummagene), explore the STRING protein network with module detection,
+find transcription factors, kinases and drug signatures related to the list, see KEGG maps with your genes
+highlighted, compare lists and tools, and export publication-ready figures.
 
-----
-## Overview
-OnTheFly<sup>2.0</sup>  is a web application to aid users collecting biological information from documents.
-With OnTheFly<sup>2.0</sup>  one is able to:
--   Extract bioentities from individual articles in formats such as plain text, Microsoft Word, Excel and PDF files.
--   Scan images and identify terms by using Optical Character Recognition (OCR).
--   Handle multiple files simultaneously.
--   Isolate proteins, chemical compounds, organisms, tissues, diseases/phenotypes and gene ontology terms.
--   Extract selected terms along with their identifiers in databases.
--   Perform functional enrichment analysis on a selected group of terms.
--   Generate and visualize protein-protein and protein-chemical interaction networks.
+<br clear="left">
 
-Online version: https://pavlopoulos-lab-services.org/shiny/app/onthefly
+## What changed in 3.0
 
-**Publication:** Baltoumas, F.A., Zafeiropoulou, S., Karatzas, E., Paragkamian, S., Thanati, F., Iliopoulos, I., Eliopoulos, A.G.,  Schneider, R., Jensen, L.J., Pafilis, E., Pavlopoulos, G.A. (2021) **OnTheFly<sup>2.0</sup>: a text-mining web application for automated biomedical entity recognition, document annotation, network and functional enrichment analysis**. NAR Genomics and Bioinformatics, 2021, Vol. 3, No. 4. doi: [10.1093/nargab/lqab090](https://doi.org/10.1093/nargab/lqab090)
+OnTheFly 3.0 is a rewrite of OnTheFly 2.0 that keeps the text-mining part only.
 
-----
-## Requirements
-### System requirements
+- **No R/Shiny.** The server is a Python [FastAPI](https://fastapi.tiangolo.com/) application and the web app is
+  written in React and TypeScript. One Docker image runs everything.
+- **No pdf2htmlEX.** Documents are converted to PDF and displayed with pdf.js; the highlights are drawn on the
+  pdf.js text layer, so they line up with the rendered words.
+- **Removed analyses, now done in Flame 3.0:** functional enrichment (g:Profiler, aGOtool), literature
+  (publication) enrichment, and the STRING protein-protein and STITCH protein-chemical interaction networks.
+  Flame offers all of these and more, so OnTheFly no longer duplicates them.
+- **New tables**: duplicates and ambiguous matches are grouped, and gene selection is shared between the tables
+  and the document popups.
 
-- Operating System: Linux (any distribution), Windows with WSL (Windows Subsystem for Linux) or another Unix-like compatibility layer (e.g. Cygwin)
-- [R](https://www.r-project.org/) version >= 3.6.1
-- [R-studio](https://www.rstudio.com/)  | **Note:** If **not** installed, the **shiny-server** R package is required for deployment
-- [poppler](https://poppler.freedesktop.org/) (specifically, the poppler-utils and poppler-data packages)
-- [LibreOffice](https://www.libreoffice.org/get-help/install-howto/linux/) and the [unoconv](https://github.com/unoconv/unoconv) utility
-- [Tesseract](https://github.com/tesseract-ocr/tesseract) (OCR scanning), the associated english and math training data ([tessdata](https://github.com/tesseract-ocr/tessdata) or [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast)) and the [OCRMyPDF](https://ocrmypdf.readthedocs.io/en/latest/) wrapper
-- [ImageMagick](https://imagemagick.org/index.php) and [Ghostscript](https://www.ghostscript.com/)
-- [curl](https://curl.se/), [libcurl](https://curl.se/libcurl/) and [libcurl4-openssl-dev](https://pkgs.org/download/libcurl4-openssl-dev) (required for the installation of the curl library in R)
-- [pdf2htmlEX](https://pdf2htmlex.github.io/pdf2htmlEX/)
+OnTheFly 2.0 (R/Shiny) remains available in this repository's git history and as the Docker image
+[`pavlopouloslab/onthefly`](https://hub.docker.com/r/pavlopouloslab/onthefly).
 
-**Note: 1** Almost all of the above can be installed through your Linux distribution's  package manager (apt, zypper etc).  **An installation bash script ("install_dependencies.sh") is offered to automate setup in Debian and Debian-based (Ubuntu, Mint, etc) distributions**.  In Windows, users need to either install [WSL](https://docs.microsoft.com/en-us/windows/wsl/install-win10) and [set-up a Linux distribution](https://www.microsoft.com/en-us/search/shop/apps?q=Linux) or use a compatibility layer like [Cygwin](https://www.cygwin.com/).  However, Cygwin users will need to manually compile all the required packages by source.
+## Supported formats and limits
 
-**Note: 2** If you perform a **manual** installation of these packages, make sure **you install pdf2htmlEX last**.  This is because pdf2htmlEX depends on a number of pre-requisites (namely, poppler and a number of libraries for images that are automatically installed alongside ImageMagick and Ghostscript) to achieve full compatibility with all potential PDF encodings that exist.
+| Format | Extensions | Converted to PDF with |
+|---|---|---|
+| PDF | `.pdf` | used as is; OCRmyPDF adds a text layer to scanned PDFs |
+| Office texts | `.doc` `.docx` `.odt` `.rtf` | LibreOffice |
+| Spreadsheets | `.xls` `.xlsx` `.ods` | LibreOffice |
+| Flat text | `.txt` `.tsv` `.csv` | built-in (CSV/TSV shown as a table) |
+| XML | `.xml` | built-in |
+| Images | `.bmp` `.png` `.jpg` `.jpeg` `.tif` `.tiff` | OCRmyPDF (Tesseract OCR) |
+| PostScript | `.ps` `.eps` | Ghostscript (then OCR if there is no text) |
+| Pasted text | – | built-in |
 
-### List of required R libraries
-- Shiny
-- (optional) Shiny-server (required if **R-studio** is **not** installed)
-- ShinyBS
-- ShinyJS
-- ShinyThemes
-- ShinyDashboard
-- dashboardThemes
-- shinydashboardPlus **version 0.7.5** (**Note**: newer versions cause errors due to a bug that still hasn't been resolved in the package)
-- ShinyCSSLoaders
-- ShinyWidgets
-- ShinyAlert
-- ShinyBS
-- gProfiler2
-- data.table
-- stringr
-- Plotly
-- dplyr
-- tidyverse
-- curl
-- httr
-- glue
-- DT
-- XML
-- xml2
-- httpuv
-- jsonlite
+Limits: **10 MB per file** and **10 documents** at a time (configurable). Uploaded files are deleted after 24 hours.
 
-**Note:** Packages can be installed through R or R-studio. **An installation script ("install_libraries.R") is included to automate the process of installing the above**.
+## Quick start with Docker
 
-----
+```bash
+git clone https://github.com/PavlopoulosLab/OnTheFly.git
+cd OnTheFly
+docker compose up -d
+```
 
-## Installation Instructions
+Open http://localhost:8080. The image contains the web app, the server and all converters (LibreOffice,
+OCRmyPDF/Tesseract, Ghostscript). Documents are kept in the `onthefly-data` volume until they expire.
 
-### On Linux
-Linux is the native environment OnTheFly<sup>2.0</sup> is designed to operate in.  The main steps that need to be followed are:
-1. Install R and R-studio
-2. Install all software dependencies (pdf2htmlEX, libreoffice etc)
-3. Install all required R libraries
-4. Open the tool's project file (OnTheFly.rproj) in R-studio, select **ui.R**, **server.R** or **global.R** and click "Run App" **or** (alternatively), configure shiny-server and setup OnTherFly as a web service.
+Settings from the [configuration table](#configuration) can be given in the shell or in a `.env` file next to
+`docker-compose.yml`, e.g. `ONTHEFLY_MAX_FILE_MB=20` or `ONTHEFLY_HTTP_PORT=9000` (host port). For a public
+deployment, run the container behind an HTTPS reverse proxy (nginx, Caddy, …) and publish the port on
+`127.0.0.1` only.
 
-To aid you in installing and configuring OnTheFly<sup>2.0</sup>, we provide two installation scripts, "install_dependencies.sh" and "install_libraries.R".
+Without Compose:
 
-1. The first script ("install_dependencies.sh") installs and configures all required software in your Linux distribution.  The file provided is written for Debian and Debian-based (Ubuntu, LinuxMint etc) and can be run as follows:
+```bash
+docker build -t onthefly:3.0.0 .
+docker run -d --name onthefly -p 8080:8080 -v onthefly-data:/data onthefly:3.0.0
+```
 
->     sudo bash install_dependencies.sh
+## Local development
 
-or
+Requirements: Python ≥ 3.11 with [uv](https://docs.astral.sh/uv/), and Node.js ≥ 20.
 
->     chmod +x install_dependencies.sh
->     sudo ./install_dependencies.sh
+```bash
+# Server (http://localhost:8080)
+cd backend
+uv sync
+uv run uvicorn onthefly.main:app --reload --port 8080
 
-**Note 1:** To run this script, you **will** need an account with administrative ("sudo") privileges.  If you are working on a system without sudo access, please consult your system administrator.
-**Note 2:** Users of non-debian Linux distributions, like SUSE, Fedora, Arch etc, should edit this script and replace "apt-get" with the analogous package manager of their system (e.g. "zypper").
+# Web app with hot reload (http://localhost:5174; /api is proxied to port 8080)
+cd frontend
+npm install
+npm run dev
+```
 
-2. The second script ("install_libraries.R") will install all required libraries in your R environment.  It can be run as follows:
+To serve the built web app from the Python server instead, run `npm run build` in `frontend/`; the server
+serves `frontend/dist` when it exists (`ONTHEFLY_STATIC_DIR`).
 
->     Rscript install_libraries.R
+### Optional system tools
 
-(local installation of R packages in the user's home environment)
-or
+Some conversions need programs on the server. The server finds them on the `PATH` (or through the variables
+below) and reports which ones are installed in `GET /api/config`; a file that needs a missing tool is refused
+with an explanatory message (HTTP 503).
 
->     sudo Rscript install_libraries.R
+| Tool | Needed for | Debian/Ubuntu packages |
+|---|---|---|
+| [LibreOffice](https://www.libreoffice.org/) | `.doc .docx .odt .rtf .xls .xlsx .ods` | `libreoffice-writer libreoffice-calc` |
+| [OCRmyPDF](https://ocrmypdf.readthedocs.io/) + [Tesseract](https://github.com/tesseract-ocr/tesseract) | images; scanned PDFs | `ocrmypdf tesseract-ocr tesseract-ocr-eng` |
+| [Ghostscript](https://www.ghostscript.com/) | `.ps .eps` (OCRmyPDF needs it too) | `ghostscript` |
 
-(system-wide installation)
+On macOS: `brew install --cask libreoffice` and `brew install ocrmypdf tesseract ghostscript`.
 
-or it can be loaded and Ran in R-studio.
+Without any of them, OnTheFly still handles PDF files that contain text, `.txt`, `.tsv`, `.csv`, `.xml` and
+pasted text: these are rendered to PDF in pure Python with bundled fonts.
 
-### On Windows
-Using OnTheFLy<sup>2.0</sup> on Windows requires the existence of a Linux/Unix-like compatibility layer.  The suggested solution (for Windows 10) is the use of the Windows Subsystem for Linux (WSL) environment.  Alternatively, one can set-up and use a terminal emulator such as Cygwin.  This is the only option for pre-Windows 10 installations (Windows 7, Windows 8 etc), for which WSL is not available.  However, since Cygwin does not, by default, implement the use of package managers like apt (or zypper, rpm etc), the dependencies have to be installed by hand and, in several cases, to be compiled by source.  Below we describe the procedure to install and use OnTheFly<sup>2.0</sup> on a Windows 10 system with WSL.
+## Configuration
 
-#### Pure WSL installation
-In this option, everything will be installed in WSL and be operated through the Linux environment in Windows.
-1. Install and configure WSL in your system.  You can find the procedure for doing this in [this](https://www.windowscentral.com/install-windows-subsystem-linux-windows-10) link.
-2. Install and setup (root access, passwords etc) a Linux distribution from the collection available in the [Windows Store](https://www.microsoft.com/en-us/search/shop/apps?q=Linux).  For the purposes of this guide, an Ubuntu or Debian installation is assumed.
-3. Enable the use of GUI applications in WSL, following [this guide](https://techcommunity.microsoft.com/t5/windows-dev-appconsult/running-wsl-gui-apps-on-windows-10/ba-p/1493242).
-4. Open a Linux terminal window and run the "install_dependencies.sh" script to install all required software:
+Environment variables of the server:
 
->     sudo bash install_dependencies.sh
+| Variable | Default |
+|---|---|
+| `ONTHEFLY_MAX_FILE_MB` | `10` |
+| `ONTHEFLY_MAX_FILES` | `10` |
+| `ONTHEFLY_STORAGE_DIR` | system temp dir + `/onthefly` (`/data` in Docker) |
+| `ONTHEFLY_RETENTION_HOURS` | `24` |
+| `ONTHEFLY_CONVERT_TIMEOUT_S` | `180` |
+| `ONTHEFLY_STATIC_DIR` | `../frontend/dist` (serves the built web app if present; `/app/frontend/dist` in Docker) |
+| `TAGGER_URL` | `https://tagger.jensenlab.org` |
+| `STRING_URL` | `https://string-db.org` |
+| `FLAME_URL` | `https://flame-enricher.org` |
+| `SOFFICE_BIN`, `OCRMYPDF_BIN`, `GS_BIN` | `soffice`, `ocrmypdf`, `gs` |
 
-or
+`docker-compose.yml` also reads `ONTHEFLY_HTTP_PORT` (host port, default `8080`).
 
->     chmod +x install_dependencies.sh
->     sudo ./install_dependencies.sh
-5. Install all required libraries in R by running the "install_libraries.R" script:
+## REST API
 
->     Rscript install_libraries.R
+The web app uses a small JSON API, which can also be called directly. Errors are returned as
+`{"detail": "<message>"}` with a 4xx/5xx status. The request and response shapes are defined in
+[`frontend/src/types.ts`](frontend/src/types.ts).
 
-(local installation of R packages in the user's home environment)
-or
+| Method & path | Purpose |
+|---|---|
+| `GET /api/config` | limits, accepted extensions, installed converters, version |
+| `GET /api/organisms` | organisms that can be tagged (and whether Flame supports them) |
+| `POST /api/documents` | upload a file (multipart field `file`); returns the document's id and PDF link |
+| `POST /api/documents/text` | create a document from text: `{"name": "...", "text": "..."}` |
+| `GET /api/documents/{id}/pdf` | the converted PDF |
+| `DELETE /api/documents/{id}` | delete a document |
+| `POST /api/annotate` | tag page texts; returns match offsets and the candidate entities of each match |
+| `POST /api/resolve` | gene/protein names and descriptions from STRING |
+| `POST /api/flame` | send gene lists to Flame 3.0; returns the workspace link |
+| `GET /api/health` | `{"status": "ok"}` |
 
->     sudo Rscript install_libraries.R
+Find the genes and chemicals in a text (offsets are JavaScript string indices into each page string; a match
+key with more than one candidate in `entities` is ambiguous):
 
-(system-wide installation)
+```bash
+curl -s http://localhost:8080/api/annotate \
+  -H 'Content-Type: application/json' \
+  -d '{"taxid": 9606, "categories": ["protein", "chemical"],
+       "pages": ["Aspirin reduces COX-2 expression and activates p53."]}'
+```
 
-6. Open the tool's project file (OnTheFly.rproj) in R-studio, select **ui.R**, **server.R** or **global.R** and click "Run App":
+Send two gene lists to Flame 3.0 for human (taxid 9606) and get the link of the new Flame workspace:
 
->     rstudio OnTheFly.rproj
+```bash
+curl -s http://localhost:8080/api/flame \
+  -H 'Content-Type: application/json' \
+  -d '{"organism": 9606,
+       "lists": [{"name": "paper1", "genes": ["ENSP00000269305", "ENSP00000256078"]},
+                 {"name": "paper2", "genes": ["ENSP00000269305", "ENSP00000275493"]}]}'
+```
 
-#### Hybrid Windows and WSL installation
-In this case, all of the software dependencies will be installed in WSL, but all R-related operations, including the final application itself, will be controlled by R-studio in native Windows.
+## Project layout
 
-1. Install and configure WSL in your system.  You can find the procedure for doing this in [this](https://www.windowscentral.com/install-windows-subsystem-linux-windows-10) link.
-2. Install and setup (root access, passwords etc) a Linux distribution from the collection available in the [Windows Store](https://www.microsoft.com/en-us/search/shop/apps?q=Linux).  For the purposes of this guide, an Ubuntu or Debian installation is assumed.
-3. Install all the software dependencies in WSL, by running the "install_dependencies.sh" script:
->     sudo bash install_dependencies.sh
+```
+backend/              Python server (FastAPI), managed with uv
+  onthefly/           main.py (routes), config.py, storage.py, convert.py (conversion to PDF),
+                      tagger.py (JensenLab tagger), resolve.py (STRING), flame.py (Flame 3.0 client),
+                      data/organisms.json, fonts/
+  tests/              pytest
+frontend/             web app (React + TypeScript, Vite, pdf.js)
+  public/             logos
+  src/                types.ts, api.ts, categories.ts, links.ts (shared contract)
+                      viewer/ (document viewer, highlights, popups), tables/ (grouping, entity tables),
+                      flame/ (Send to Flame), pages/ (Help, About), components/
+examples/             example input files of every supported type
+docs/ARCHITECTURE.md  design, API, entity categories, grouping rules
+Dockerfile, docker-compose.yml
+```
 
-or
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how annotation, offsets, grouping and the Flame
+hand-off work.
 
->     chmod +x install_dependencies.sh
->     sudo ./install_dependencies.sh
+## Tests
 
-4.  Install [R](https://cloud.r-project.org/bin/windows/) (version 3.6.1 or newer) and [R-studio](https://www.rstudio.com/products/rstudio/download/#download) for Windows.
-5. Install all required libraries in R (or in R-studio), by loading and running the "install_libraries.R" script.
-6. Open the tool's project file (OnTheFly.rproj) in R-studio, select  **ui.R**, **server.R** or **global.R** and click "Run App".  The first time you do this, your antivirus or firewall may request that you grant access to a program called "wsl".  This is a component of the WSL environment that allows you to run Linux applications in native Windows (i.e. outside the WSL environment).
+```bash
+cd backend && uv run pytest      # server
+cd frontend && npm test          # web app (vitest)
+```
 
+## Citation
 
-### Run using Docker
-A Docker repository for OnTheFly<sup>2.0</sup> can be found at [https://hub.docker.com/r/pavlopouloslab/onthefly](https://hub.docker.com/r/pavlopouloslab/onthefly). The image already has every dependency pre-installed, meaning that you simply have to pull it and run it through a Docker container. This, of course, requires some familiarity with Docker.
+If you use OnTheFly, please cite:
 
-1. Install and configure Docker in your system. You can find the procedure for doing this in the [Docker documentation](https://docs.docker.com/engine/install/).
-2. (optional) Install a graphical application for managing Docker, such as Docker Desktop (Windows, MacOS) or Portainer (Windows, Linux, MacOS).
-3. Pull the OnTheFly image from DockerHub:
+* Baltoumas F.A., Zafeiropoulou S., Karatzas E., Paragkamian S., Thanati F., Iliopoulos I., Eliopoulos A.G.,
+  Schneider R., Jensen L.J., Pafilis E., Pavlopoulos G.A. (2021)
+  **OnTheFly<sup>2.0</sup>: a text-mining web application for automated biomedical entity recognition, document
+  annotation, network and functional enrichment analysis.** *NAR Genomics and Bioinformatics* 3(4):lqab090.
+  doi: [10.1093/nargab/lqab090](https://doi.org/10.1093/nargab/lqab090)
 
->     docker pull pavlopouloslab/onthefly
+If you analyse your genes with Flame, please also cite:
 
-4. Create a container and run the image. You can do this through Docker Desktop/Portainer, or through the command line. In any case, you will need to assign a port for the created container. Note that the image, by default, has port 3838 exposed for the created container. Therefore, published ports should be set-up in the format XXXX:3838, where "XXXX" is the port assigned to the host (your computer), e.g. 8084. This can be done with a command such as the following:
+* Karatzas E., Baltoumas F.A., Aplakidou E., Kontou P.I., Stathopoulos P., Stefanis L., Bagos P.G., Pavlopoulos G.A.
+  (2023) **Flame (v2.0): advanced integration and interpretation of functional enrichment results from multiple
+  sources.** *Bioinformatics* 39(8):btad490. doi: [10.1093/bioinformatics/btad490](https://doi.org/10.1093/bioinformatics/btad490)
+* Thanati F., Karatzas E., Baltoumas F.A., Stravopodis D.J., Eliopoulos A.G., Pavlopoulos G.A. (2021)
+  **FLAME: a web tool for functional and literature enrichment analysis of multiple gene lists.**
+  *Biology* 10(7):665. doi: [10.3390/biology10070665](https://doi.org/10.3390/biology10070665)
 
->     docker run -ti --rm -p 8084:3838 pavlopouloslab/onthefly
+Entity recognition is done by the JensenLab tagger (https://tagger.jensenlab.org).
 
-and in this case, the container would be accessible through a web browser in the address http://localhost:8084.
+## License
 
-
-----
-
-## Advanced configuration operations
-
-### Change file size and number limitations
-By default, OnTheFly<sup>2.0</sup> is configured to accept files with a maximum size of 10 MBs, and to handle up to 10 documents simultaneously. To change these options, open the **global.R** file with R-studio or a text editor, and alter the numerical values of the following two lines:
->     max_file_size = 10
->     max_files = 10
-
-Save the altered script and then reload OnTheFly<sup>2.0</sup> (**Note:** If you are using shiny-server, you may have to restart its service for the changes to fully take place).
-
-### Deploy using shiny-server
-As an alternative to R-studio, you can deploy OnTheFly<sup>2.0</sup> as a web service, using **shiny-server**. This procedure requires a number of extra steps to be taken:
-
-1. Install shiny-server. You can find instructions on how to do this using [this](https://www.rstudio.com/products/shiny/download-server/) link.
-2. Configure shiny-server and set-up its service.  You can find instructions on how to adjust the configuration to best fit your system [here](https://docs.rstudio.com/shiny-server/#default-configuration). For the purposes of this guide, we assume that you use the standard configuration:
-	- The port assigned to Shiny apps is **3838**
-	- Shiny apps are located in `/srv/shiny-server/` and/or `/opt/shiny-server/samples/` (with symbolic links made to `/srv/shiny-server/`)
-3. Download or clone (with git) the GitHub directory
->     git clone https://github.com/PavlopoulosLab/OnTheFly.git
-4. Move the downloaded directory to `/srv/shiny-server/` directly or, alternatively, to `/opt/shiny-server/samples/`. In the latter case, create a symbolic link for OnTheFly in the `/srv/shiny-server/` directory. In this guide, we will follow the second option:
->     sudo mv OnTheFly /opt/shiny-server/samples/
->	  sudo ln -s /opt/shiny-server/samples/OnTheFly/ /srv/shiny-server/OnTheFly/
-5. Change the owner of the OnTheFly directory to shiny
->     sudo chown shiny -R /opt/shiny-server/samples/OnTheFly/
-6. Change the read/write/execute permissions for the temporary files directory, located in `OnTheFly/www/tmp/`:
->     sudo chmod 766 -R /opt/shiny-server/samples/OnTheFly/www/tmp/
-7. Restart shiny-server to apply all changes:
->     sudo service shiny-server restart
-8. Open your favorite web browser and visit http://localhost:3838/OnTheFly/.
+OnTheFly is licensed under the GNU General Public License v3.0 (GPL-3). See [LICENSE](LICENSE).
