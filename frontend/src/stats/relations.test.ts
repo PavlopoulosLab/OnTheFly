@@ -18,6 +18,12 @@ describe('significance', () => {
     const q = benjaminiHochberg([0.01, 0.04, 0.03, 0.5])
     expect(q.map((v) => Number(v.toFixed(4)))).toEqual([0.04, 0.0533, 0.0533, 0.5])
   })
+
+  it('counts the tests left out (p = 1) in the FDR family', () => {
+    // R: p.adjust(c(0.01, 0.04, 0.03, 0.5, 1, 1, 1, 1), "BH")[1:4] = 0.08 0.1067 0.1067 1
+    const q = benjaminiHochberg([0.01, 0.04, 0.03, 0.5], 8)
+    expect(q.map((v) => Number(v.toFixed(4)))).toEqual([0.08, 0.1067, 0.1067, 1])
+  })
 })
 
 describe('typed relations', () => {
@@ -33,5 +39,35 @@ describe('typed relations', () => {
   it('describes relations in words', () => {
     const hit = classifyBetween(' is activated by ')!
     expect(describeRelation(hit, 'MDM2', 'TP53')).toBe('TP53 activates MDM2')
+  })
+})
+
+describe('relation direction and scope', () => {
+  const dir = (between: string) => {
+    const h = classifyBetween(between)
+    return h && `${h.type}:${h.direction}`
+  }
+  it('reads agents named with "by", agent nouns, "target of", "depends on" and active "express"', () => {
+    expect(dir(' induced by ')).toBe('activation:backward') // apoptosis induced by TNF
+    expect(dir(', a protein regulated by ')).toBe('regulation:backward')
+    expect(dir(' inhibitor ')).toBe('inhibition:backward') // the EGFR inhibitor gefitinib
+    expect(dir(', an inhibitor of ')).toBe('inhibition:forward')
+    expect(dir(' patients treated with ')).toBe('treatment:backward')
+    expect(dir(' expression depends on ')).toBe('regulation:backward')
+    expect(dir(' is a known target of ')).toBe('regulation:backward')
+    expect(dir(' cells express ')).toBe('expression:backward') // HeLa cells express TP53
+    expect(dir(' is expressed in ')).toBe('expression:forward')
+  })
+  it('does not turn a change in a context into a relation', () => {
+    expect(classifyBetween(' was increased in ')).toBeNull() // IL6 was increased in sepsis
+    expect(classifyBetween(' levels were reduced in ')).toBeNull()
+    expect(classifyBetween(' expression is lower in ')).toMatchObject({ type: 'expression' })
+    expect(dir(' increased the expression of ')).toBe('activation:forward') // TP53 increased the expression of MDM2
+    expect(dir(' promoter and ')).toBeNull()
+  })
+  it('ignores triggers in another sentence and agents after the second term', () => {
+    expect(classifyBetween(' levels were measured. Treatment reduced ')).toBeNull()
+    // "TNF is reduced in macrophages by dexamethasone": the "by" does not concern macrophages
+    expect(classifyBetween(' is reduced in ', 'macrophages by dexamethasone')).toBeNull()
   })
 })

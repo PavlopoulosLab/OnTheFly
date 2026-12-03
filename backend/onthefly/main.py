@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field, StringConstraints, ValidationError
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .config import ACCEPTED_EXTENSIONS, EXTENSION_FORMATS, VERSION, Settings, load_organisms, organisms_by_taxid
-from .convert import ConversionError, convert, run_worker
+from .convert import ConversionError, convert, conversion_job, run_worker
 from .examples import example_path, list_examples, media_type
 from .flame import FlameError, build_payload, send_to_flame
 from . import viz
@@ -520,20 +520,38 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             body += chunk
             if len(body) > 32 * 1024 * 1024:
                 raise HTTPException(413, "Too many highlights to write into the PDF.")
-        try:
-            json.loads(bytes(body))
-        except ValueError:
-            raise HTTPException(422, "The highlights are not valid JSON.") from None
+        # The highlights are parsed by the sandboxed worker, not here. The temporary files (the highlights and a
+        # copy of the PDF) count against the storage quota, and the worker shares the conversion slots, so
+        # parallel requests queue instead of starting any number of PDF processes.
+        await ensure_space(len(body) + pdf.stat().st_size)
         doc_dir = pdf.parent
         token = secrets.token_hex(6)  # concurrent requests for one document do not share files
         spec = doc_dir / f"highlights-{token}.json"
         out = doc_dir / f"annotated-{token}.pdf"
-        spec.write_bytes(bytes(body))
+        cancel = threading.Event()
+
+        async def watch_disconnect() -> None:
+            while not cancel.is_set():
+                if await request.is_disconnected():
+                    cancel.set()
+                    return
+                await anyio.sleep(1)
+
+        def build() -> bytes:
+            with conversion_job(settings.convert_timeout_s, cancel):
+                run_worker("annotate-pdf", [pdf.name, spec.name, out.name], doc_dir, settings.convert_timeout_s, "Writing the highlights")
+            return out.read_bytes()
+
         try:
-            await anyio.to_thread.run_sync(
-                lambda: run_worker("annotate-pdf", [pdf.name, spec.name, out.name], doc_dir, settings.convert_timeout_s, "Writing the highlights")
-            )
-            data = out.read_bytes()
+            async with conversion_slots:
+                spec.write_bytes(bytes(body))
+                del body
+                watcher = asyncio.create_task(watch_disconnect())
+                try:
+                    data = await anyio.to_thread.run_sync(build)
+                finally:
+                    cancel.set()
+                    watcher.cancel()
         except ConversionError as exc:
             raise HTTPException(exc.status, exc.message) from None
         finally:

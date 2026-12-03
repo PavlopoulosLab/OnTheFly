@@ -84,12 +84,13 @@ async def _jensen(client: httpx.AsyncClient, base: str, channel: str, type1: int
     r = await client.get(
         f"{base}/{channel}", params={"type1": type1, "id1": id1, "type2": type2, "limit": 100000, "format": "json"}
     )
+    # Errors (rate limits, outages) are raised, never cached: the pair then stays "not checked".
+    r.raise_for_status()
     out: dict = {}
-    if r.status_code == 200:
-        # Some responses hold raw control characters inside strings (e.g. TISSUES/UniGene), so parse leniently.
-        data = json.loads(r.text, strict=False)
-        if isinstance(data, list) and data and isinstance(data[0], dict):
-            out = data[0]
+    # Some responses hold raw control characters inside strings (e.g. TISSUES/UniGene), so parse leniently.
+    data = json.loads(r.text, strict=False)
+    if isinstance(data, list) and data and isinstance(data[0], dict):
+        out = data[0]
     _cache_put(key, out)
     return out
 
@@ -146,14 +147,18 @@ async def check_known(pairs: list[dict], taxid: int, string_url: str, jensen_url
                     return key, None
 
         failed = False
+        # A pair is "checked" (and, without a hit, "not in the databases") only when every look-up it needs was
+        # made and answered: one failed or skipped channel leaves it unchecked unless another one found it.
+        incomplete: set[int] = {i for key in plans if key not in keys for i, _ in plans[key]}
+        jensen_pairs: set[int] = {i for key in keys for i, _ in plans[key]}
         for key, found in await asyncio.gather(*(run(k) for k in keys)):
             channel, type1, _id1, type2 = key
             db = "DISEASES" if (type2 == -26 and type1 > 0) else "TISSUES" if type2 == -25 else "JensenLab Knowledge"
             for i, id2 in plans[key]:
                 if found is None:
                     failed = True
+                    incomplete.add(i)
                     continue
-                results[i]["checked"] = True
                 row = found.get(id2)
                 if isinstance(row, dict):
                     results[i]["known"] = True
@@ -167,6 +172,8 @@ async def check_known(pairs: list[dict], taxid: int, string_url: str, jensen_url
                             "url": row.get("url"),
                         }
                     )
+        for i in jensen_pairs:
+            results[i]["checked"] = results[i]["known"] or i not in incomplete
         if failed:
             notes.append("The JensenLab databases could not be reached for some links; they were not checked.")
     return {"results": results, "notes": notes}

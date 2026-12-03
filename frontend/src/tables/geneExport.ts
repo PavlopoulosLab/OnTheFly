@@ -95,7 +95,8 @@ export function mappedGeneFile(
   base: string,
   orthologName = '',
 ): { name: string; type: string; data: string } {
-  const of = (r: GeneExportRow) => genes[r.id.split('.').pop() ?? r.id]
+  // Keys are the ids as sent (STRING ids without the taxid; some contain dots, e.g. AT1G01010.1).
+  const of = (r: GeneExportRow) => genes[r.id]
   const cell = (v: string | number) => csvCell(v).replace(/^"|"$/g, '').replace(/\t/g, ' ')
   const list = (values: string[], name: string) => ({
     name: `${base}_${name}.txt`,

@@ -408,7 +408,7 @@ export default function EntityTable({
                   value={orthologTaxid}
                   onChange={(e) => setOrthologTaxid(Number(e.target.value))}
                 >
-                  {ORTHOLOG_ORGANISMS.filter((o) => o.taxid !== mappable.taxid).map((o) => (
+                  {ORTHOLOG_ORGANISMS.filter((o) => o.taxid !== mappable.taxid && !(o.taxid === 559292 && mappable.taxid === 4932)).map((o) => (
                     <option key={o.taxid} value={o.taxid}>
                       {o.name}
                     </option>

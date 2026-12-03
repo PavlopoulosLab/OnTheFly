@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 
 import httpx
@@ -22,6 +23,9 @@ TARGETS = {
     "hgnc": "HGNC_ACC",
     "symbol": "ENTREZGENE",
 }
+
+# Taxonomy ids that STRING/the tagger use for an organism that g:Profiler lists under another (strain) id.
+TAXID_ALIASES = {4932: 559292}  # Saccharomyces cerevisiae -> S288C
 
 _organisms: tuple[float, dict[int, str]] | None = None
 
@@ -62,14 +66,17 @@ def _first_hits(rows: list[dict]) -> dict[str, list[dict]]:
 async def map_genes(base: str, taxid: int, ids: list[str], ortholog_taxid: int | None) -> dict:
     """{"organism", "genes": {ensp: {"entrez": [...], "uniprot": [...], "hgnc": [...], "symbol": str, "description": str,
     "orthologs": [{"gene", "symbol"}]}}, "ortholog_organism"}"""
-    ids = [i.split(".", 1)[-1] for i in ids if i][:MAX_IDS]
+    # Ids are STRING/tagger ids without the taxid; only a leading "<taxid>." is removed, since ids of some
+    # organisms contain dots themselves (Arabidopsis AT1G01010.1, C. elegans F21C3.3, yeast YAL001C.1).
+    prefix = re.compile(rf"^{taxid}\.")
+    ids = list(dict.fromkeys(prefix.sub("", i) for i in ids if i))[:MAX_IDS]
     if not ids:
         raise GeneMapError(422, "No genes to map.")
     headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
     try:
         async with httpx.AsyncClient(timeout=TIMEOUT, headers=headers) as client:
             organisms = await _organism_ids(client, base)
-            organism = organisms.get(taxid)
+            organism = organisms.get(taxid) or organisms.get(TAXID_ALIASES.get(taxid, -1))
             if not organism:
                 raise GeneMapError(422, f"g:Profiler does not support the organism with taxonomy id {taxid}.")
             genes: dict[str, dict] = {i: {"entrez": [], "uniprot": [], "hgnc": [], "symbol": "", "description": "", "orthologs": []} for i in ids}
@@ -91,7 +98,7 @@ async def map_genes(base: str, taxid: int, ids: list[str], ortholog_taxid: int |
                         g[key] = values
             ortholog_organism = None
             if ortholog_taxid:
-                ortholog_organism = organisms.get(ortholog_taxid)
+                ortholog_organism = organisms.get(ortholog_taxid) or organisms.get(TAXID_ALIASES.get(ortholog_taxid, -1))
                 if not ortholog_organism:
                     raise GeneMapError(422, f"g:Profiler does not support the organism with taxonomy id {ortholog_taxid}.")
                 r = await client.post(
@@ -111,4 +118,6 @@ async def map_genes(base: str, taxid: int, ids: list[str], ortholog_taxid: int |
         raise GeneMapError(504, "g:Profiler did not answer in time. Please try again.") from exc
     except httpx.HTTPError as exc:
         raise GeneMapError(502, "g:Profiler could not be reached. Please try again later.") from exc
+    except (ValueError, TypeError, AttributeError, KeyError) as exc:  # not JSON, or not the expected shape
+        raise GeneMapError(502, "g:Profiler gave an unexpected answer. Please try again later.") from exc
     return {"organism": organism, "ortholog_organism": ortholog_organism, "genes": genes}

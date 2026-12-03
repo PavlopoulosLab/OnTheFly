@@ -476,8 +476,9 @@ export default function Help({ config, organisms, examples }: HelpProps) {
           <li>
             <strong>Significance.</strong> Frequent terms co-occur often by chance, so every link is also tested: the
             one-sided Fisher exact (hypergeometric) test asks whether the two terms share more units (sentences,
-            paragraphs or documents) than expected from how common each one is, and the p-values are corrected for the
-            number of links with the Benjamini–Hochberg false discovery rate (q). The link panel shows the observed and
+            paragraphs or documents) than expected from how common each one is, and the p-values are corrected with the
+            Benjamini–Hochberg false discovery rate (q) for every pair of the terms shown, including pairs that never
+            occur together. The link panel shows the observed and
             expected counts, the pointwise mutual information (PMI, and normalised NPMI from −1 to 1), p and q.{' '}
             <em>Links: significant only (q &lt; 0.05 or 0.01)</em> keeps the links that are unlikely to be chance, and
             the link strength can be the significance (−log<sub>10</sub> q) or NPMI. Report the unit, the filter and the
@@ -489,7 +490,9 @@ export default function Help({ config, organisms, examples }: HelpProps) {
             <em>activates</em> (activate, induce, upregulate, promote…), <em>binds</em> (bind, interact, complex…),{' '}
             <em>regulates</em>, <em>is associated with</em> (associated, linked, correlated, risk…),{' '}
             <em>treats</em> and <em>expressed in</em>. Passive sentences (“A is inhibited by B”) reverse the direction
-            and negations (“does not inhibit”) are counted apart. Each link takes its most frequent relation: it is
+            and so do “induced by”, “X inhibitor Y”, “target of” and “depends on”; negations (“does not inhibit”) are
+            counted apart, and changes in a context (“increased in sepsis”) or words in another sentence are not
+            counted as relations. Each link takes its most frequent relation: it is
             coloured by it and drawn with an arrow when the relation is directed; the legend hides or shows each
             relation, and the evidence lists the relation of each sentence. This is a rule-based method: check the
             evidence before relying on a relation.

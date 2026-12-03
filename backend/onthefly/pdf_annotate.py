@@ -32,7 +32,10 @@ def annotate_pdf(src: Path, spec_path: Path, out: Path) -> dict:
 
     from .convert import PYPDF_LIMITS
 
-    spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    try:
+        spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    except (ValueError, RecursionError):
+        raise AnnotateError("The highlights are not valid JSON.") from None
     items = spec.get("annotations") if isinstance(spec, dict) else None
     if not isinstance(items, list):
         raise AnnotateError("No annotations were given.")
@@ -40,8 +43,10 @@ def annotate_pdf(src: Path, spec_path: Path, out: Path) -> dict:
         raise AnnotateError(f"Too many annotations (at most {MAX_ANNOTATIONS:,}).")
     with apply_configuration(**PYPDF_LIMITS):
         reader = PdfReader(str(src), strict=False)
-        if reader.is_encrypted:
-            raise AnnotateError("The PDF is encrypted.")
+        # PDFs protected by an owner password only (permissions) open with an empty user password, like in the
+        # viewer; the annotated copy is written without encryption. A user password cannot be supplied here.
+        if reader.is_encrypted and not reader.decrypt(""):
+            raise AnnotateError("The PDF is protected by a password.")
         writer = PdfWriter(clone_from=reader)
         pages = len(writer.pages)
         written = 0

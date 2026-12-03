@@ -156,13 +156,17 @@ export function fisherUpper(k: number, a: number, b: number, n: number): number 
   return Math.min(1, Math.max(0, sum))
 }
 
-/** Benjamini–Hochberg q-values, in the order of `p`. */
-export function benjaminiHochberg(p: number[]): number[] {
-  const m = p.length
+/**
+ * Benjamini–Hochberg q-values, in the order of `p`. `family` is the number of tests (at least p.length): tests left
+ * out of `p` must have p = 1 (e.g. pairs of terms that never occur together), so they only enlarge m.
+ */
+export function benjaminiHochberg(p: number[], family = p.length): number[] {
+  const m = Math.max(family, p.length)
   const order = p.map((v, i) => [v, i] as const).sort((x, y) => x[0] - y[0])
-  const q = new Array<number>(m)
+  const q = new Array<number>(p.length)
   let min = 1
-  for (let r = m - 1; r >= 0; r--) {
+  // Ranks beyond p.length hold the left-out tests (p = 1, q = 1); they cannot lower the minimum.
+  for (let r = p.length - 1; r >= 0; r--) {
     const [v, i] = order[r]
     min = Math.min(min, (v * m) / (r + 1))
     q[i] = min
@@ -255,13 +259,15 @@ export function coOccurrence(
       }
   }
   const totalUnits = Math.max(countUnits(docs, level, scope), units.size)
-  // Significance over every pair that co-occurs at least once (the FDR family).
+  // Significance of the pairs that co-occur. The FDR family is every pair of the terms tested, also those that never
+  // occur together (p = 1): leaving them out would select tests by their outcome and make the q-values too small.
   const keys = [...pairs.keys()]
+  const family = (unitCount.size * (unitCount.size - 1)) / 2
   const pValues = keys.map((k) => {
     const [a, b] = k.split('\u0000')
     return fisherUpper(pairs.get(k)!.weight, unitCount.get(a) ?? 0, unitCount.get(b) ?? 0, totalUnits)
   })
-  const qValues = benjaminiHochberg(pValues)
+  const qValues = benjaminiHochberg(pValues, family)
   const edges: CoEdge[] = []
   keys.forEach((k, idx) => {
     const p = pairs.get(k)!
@@ -290,7 +296,7 @@ export function coOccurrence(
   })
   edges.sort((x, y) => y.weight - x.weight || x.q - y.q || x.a.localeCompare(y.a) || x.b.localeCompare(y.b))
   const linked = new Set(edges.flatMap((e) => [e.a, e.b]))
-  return { nodes: top.filter((r) => linked.has(r.group.id)), edges, unitCount, totalUnits, tests: keys.length }
+  return { nodes: top.filter((r) => linked.has(r.group.id)), edges, unitCount, totalUnits, tests: Math.max(family, keys.length) }
 }
 
 /** The relation type stated most often (ties: the order of RELATIONS), with its prevailing direction. */

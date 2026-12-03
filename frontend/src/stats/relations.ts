@@ -82,28 +82,63 @@ export interface RelationHit {
 }
 
 const NEGATION = /\b(not|no|neither|nor|never|failed\s+to|fails\s+to|unable\s+to|without|lack\w*\s+of)\b/i
-const PASSIVE_BY = /^\s*(?:\w+\s+){0,2}?by\b/i
+/** A sentence ends between the two terms: the trigger belongs to another statement. */
+const SENTENCE_BREAK = /[.!?;]\s+[A-Z(\d]/
+/** "… by (the) " right before the second term: its agent ("inhibited by TP53", "apoptosis induced by TNF"). */
+const AGENT_BY = /^\s*(?:[\w-]+\s+){0,2}?by\s+(?:the\s+|a\s+|an\s+)?$/i
+/** A change of the first term in a context ("IL6 was increased in sepsis", "levels were lower in liver"). */
+const CONTEXT_AFTER = /^\s+(?:in|among|during|at|within|across|after|upon|following)\b/i
+/** Words a pattern catches that are not relations ("the TP53 promoter"). */
+const NOT_A_TRIGGER = /^(?:promoters?|treatments?)$/i
+/** Agent nouns: "EGFR inhibitor gefitinib" (gefitinib inhibits EGFR), "an inhibitor of" (forward). */
+const AGENT_NOUN = /(?:ors?|ers?|ists?)$/i
+
+interface Candidate {
+  def: RelationDef
+  index: number
+  word: string
+}
 
 /**
  * The relation stated between two mentions, from the text between them (`between`, at most a few hundred
- * characters); null when no trigger is found. The first mention in the text is the grammatical subject.
+ * characters); null when no trigger is found. The first mention in the text is the grammatical subject unless
+ * the wording says otherwise (passive "inhibited by", "X inhibitor Y", "target of", "depends on", "X expresses Y").
+ * `after` (text following the second term) is accepted for compatibility and not used: an agent named after the
+ * second term ("X is reduced in Y by Z") is not a relation between X and Y.
  */
 export function classifyBetween(between: string, after = ''): RelationHit | null {
-  if (between.length > 400) return null
-  let best: { def: RelationDef; index: number; word: string } | null = null
+  void after
+  if (between.length > 400 || SENTENCE_BREAK.test(between)) return null
+  const found: Candidate[] = []
   for (const def of RELATIONS) {
     def.pattern.lastIndex = 0
     for (const m of between.matchAll(def.pattern)) {
-      // the trigger closest to the second term wins (it usually governs it)
-      if (!best || m.index! > best.index) best = { def, index: m.index!, word: m[0] }
+      const word = m[0]
+      if (NOT_A_TRIGGER.test(word)) continue
+      const rest = between.slice(m.index! + word.length)
+      // "increased/reduced/lower in <context>" describes the first term, not an effect on the second
+      if ((def.type === 'activation' || def.type === 'inhibition') && /(?:ed|er)$/i.test(word) && CONTEXT_AFTER.test(rest)) continue
+      found.push({ def, index: m.index!, word })
     }
   }
-  if (!best) return null
+  if (found.length === 0) return null
+  found.sort((x, y) => x.index - y.index)
+  // The trigger closest to the second term usually governs it, except a noun that only names the second term's
+  // expression/activity when a verb comes first ("TP53 increased the expression of MDM2": activation).
+  let best = found[found.length - 1]
+  const restOf = (c: Candidate) => between.slice(c.index + c.word.length)
+  if (found.length > 1 && /(?:ion|ity|ment)s?$/i.test(best.word) && /^\s+of\s+(?:the\s+)?$/i.test(restOf(best))) best = found[found.length - 2]
   const before = between.slice(0, best.index)
-  const rest = between.slice(best.index + best.word.length) + after
+  const rest = restOf(best)
   const negated = NEGATION.test(before.slice(-40))
-  const passive = /(?:ed|en)$/i.test(best.word) && PASSIVE_BY.test(rest) && /\b(?:is|are|was|were|be|been|being)\s+(?:\w+\s+)?$/i.test(before)
-  const direction = !best.def.directed ? 'none' : passive ? 'backward' : 'forward'
+  let backward = false
+  if (/(?:ed|en)$/i.test(best.word) && AGENT_BY.test(rest)) backward = true // passive or reduced relative clause
+  else if (best.def.type === 'treatment' && /ed$/i.test(best.word) && /^\s+with\b/i.test(rest)) backward = true // "patients treated with X"
+  else if (AGENT_NOUN.test(best.word) && !/^promot/i.test(best.word)) backward = !/^\s+(?:of|for|to)\b/i.test(rest) // "EGFR inhibitor gefitinib"
+  else if (/^targets?$/i.test(best.word) && /^\s+of\b/i.test(rest)) backward = true // "MDM2 is a target of TP53"
+  else if (/^depend/i.test(best.word)) backward = true // "MDM2 depends on TP53": TP53 regulates MDM2
+  else if (best.def.type === 'expression' && /^express(?:es|ing)?$/i.test(best.word)) backward = true // "HeLa cells express TP53"
+  const direction = !best.def.directed ? 'none' : backward ? 'backward' : 'forward'
   return { type: best.def.type, direction, negated, trigger: best.word }
 }
 

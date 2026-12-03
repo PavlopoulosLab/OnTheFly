@@ -49,6 +49,8 @@ interface NetworkViewProps extends SelectionProps {
 }
 
 const HEIGHT = 620
+/** Pairs per known-associations request (the server accepts up to 5,000). */
+const KNOWN_BATCH = 2000
 const LEVELS: { value: CoLevel; label: string; hint: string }[] = [
   { value: 'sentence', label: 'Sentence', hint: 'linked when mentioned in the same sentence (in tables: the same row)' },
   { value: 'paragraph', label: 'Paragraph', hint: 'linked when mentioned in the same paragraph' },
@@ -153,14 +155,16 @@ export default function NetworkView({
   const net = useMemo(() => {
     const maxQ = significance === 'all' ? Infinity : Number(significance)
     const edges = full.edges.filter((e) => {
-      if (e.q >= maxQ || hiddenRelations.has(e.main?.type ?? 'none')) return false
+      if (e.q >= maxQ) return false
+      // Relations are not classified at document level (and their legend is hidden there).
+      if (level !== 'document' && hiddenRelations.has(e.main?.type ?? 'none')) return false
       if (knownFilter === 'all') return true
       const k = known.get(`${e.a}|${e.b}`)
       return knownFilter === 'known' ? !!k?.known : !!k?.checked && !k.known
     })
     const linked = new Set(edges.flatMap((e) => [e.a, e.b]))
     return { ...full, edges, nodes: full.nodes.filter((r) => linked.has(r.group.id)) }
-  }, [full, significance, hiddenRelations, knownFilter, known])
+  }, [full, level, significance, hiddenRelations, knownFilter, known])
 
   /** Checks every link between unambiguous terms against STRING, DISEASES and TISSUES. */
   const runKnownCheck = async () => {
@@ -181,9 +185,17 @@ export default function NetworkView({
     const usable = items.filter((x) => (x.a.type <= 0 || x.a.type === taxid) && (x.b.type <= 0 || x.b.type === taxid))
     setKnownState({ busy: true, notes: [], error: null })
     try {
-      const res = await checkKnown(taxid, usable.map(({ a, b }) => ({ a, b })))
-      setKnown(new Map(usable.map((x, i) => [x.key, res.results[i]])))
-      setKnownState({ busy: false, notes: res.notes, error: null })
+      // The server takes at most 5,000 pairs per request: large networks are checked in batches.
+      const results = new Map<string, { checked: boolean; known: boolean; sources: KnownSource[] }>()
+      const notes = new Set<string>()
+      for (let i = 0; i < usable.length; i += KNOWN_BATCH) {
+        const batch = usable.slice(i, i + KNOWN_BATCH)
+        const res = await checkKnown(taxid, batch.map(({ a, b }) => ({ a, b })))
+        batch.forEach((x, j) => results.set(x.key, res.results[j]))
+        res.notes.forEach((n) => notes.add(n))
+      }
+      setKnown(results)
+      setKnownState({ busy: false, notes: [...notes], error: null })
     } catch (e) {
       setKnownState({ busy: false, notes: [], error: e instanceof Error ? e.message : 'The databases could not be checked.' })
     }
@@ -238,6 +250,10 @@ export default function NetworkView({
     setFocusEdge(null)
   }, [basePos])
   useEffect(() => setExpandedDocs(new Set()), [focusEdge])
+  // Close the link details when a filter hides that link.
+  useEffect(() => {
+    if (focusEdge && !net.edges.includes(focusEdge)) setFocusEdge(null)
+  }, [net, focusEdge])
   const posOf = (id: string) => moved.get(id) ?? basePos.get(id)!
 
   // ---- edge bundling (force-directed, Holten & van Wijk 2009), on the settled positions
@@ -787,7 +803,8 @@ export default function NetworkView({
         </div>
 
         <aside className="nw-panel" aria-live="polite">
-          {focusEdge ? (
+          {/* A filter can remove the open link (or one of its terms) before the effect below closes it. */}
+          {focusEdge && byId.has(focusEdge.a) && byId.has(focusEdge.b) ? (
             (() => {
               const ra = byId.get(focusEdge.a)!
               const rb = byId.get(focusEdge.b)!

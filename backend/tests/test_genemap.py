@@ -60,3 +60,31 @@ def test_unsupported_organism_and_upstream_errors(tmp_path):
         mock.post(f"{GP}/api/convert/convert/").mock(return_value=httpx.Response(500))
         r = c.post("/api/genes/map", json={"taxid": 9606, "ids": ["X"]})
         assert r.status_code == 502
+
+
+def test_ids_with_dots_and_yeast_alias(tmp_path):
+    genemap._organisms = None
+    sent = []
+
+    def convert(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        sent.append((body["organism"], body["query"]))
+        return httpx.Response(200, json={"result": [{"incoming": "YAL001C.1", "converted": "851190"}]})
+
+    organisms = ORGANISMS + [{"id": "scerevisiae", "taxonomy_id": "559292"}]
+    with _client(tmp_path) as c, mock_upstream() as mock:
+        mock.get(f"{GP}/api/util/organisms_list/").mock(return_value=httpx.Response(200, json=organisms))
+        mock.post(f"{GP}/api/convert/convert/").mock(side_effect=convert)
+        r = c.post("/api/genes/map", json={"taxid": 4932, "ids": ["YAL001C.1", "4932.YAL001C.1", "F21C3.3"]})
+    assert r.status_code == 200, r.text
+    # STRING's yeast taxid 4932 is g:Profiler's 559292; ids keep their own dots, and only "<taxid>." is removed
+    assert sent[0] == ("scerevisiae", ["YAL001C.1", "F21C3.3"])
+    assert r.json()["genes"]["YAL001C.1"]["entrez"] == ["851190"]
+
+
+def test_unexpected_answer_is_a_502(tmp_path):
+    genemap._organisms = None
+    with _client(tmp_path) as c, mock_upstream() as mock:
+        mock.get(f"{GP}/api/util/organisms_list/").mock(return_value=httpx.Response(200, text="<html>maintenance</html>"))
+        r = c.post("/api/genes/map", json={"taxid": 9606, "ids": ["X"]})
+    assert r.status_code == 502
