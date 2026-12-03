@@ -1,4 +1,5 @@
 // Help section listing every bundled example file, with download and open-in-app links.
+import { apiPath } from '../api'
 import { exampleHref, fallbackExamples, groupExamples, unavailableReason } from '../components/examples'
 import { formatBytes } from '../components/files'
 import type { AppConfig, ExampleFile } from '../types'
@@ -48,7 +49,7 @@ export default function ExamplesSection({ examples, config }: ExamplesSectionPro
                           {ex.sizeBytes > 0 && <span className="muted"> · {formatBytes(ex.sizeBytes)}</span>}
                         </td>
                         <td className="example-links">
-                          <a href={ex.downloadUrl} download={ex.file}>
+                          <a href={apiPath(ex.downloadUrl)} download={ex.file}>
                             Download<span className="visually-hidden"> {ex.label}</span>
                           </a>
                           {reason ? (

@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type KeyboardEvent } from 'react'
+import { apiPath } from '../api'
 import type { ExampleFile } from '../types'
 import { formatBytes } from './files'
 import { groupExamples, unavailableReason } from './examples'
@@ -97,7 +98,7 @@ export default function ExamplesMenu({ examples, error, onRetry, onOpen, loading
                         </button>
                         <a
                           className="example-download"
-                          href={ex.downloadUrl}
+                          href={apiPath(ex.downloadUrl)}
                           download={ex.file}
                           title={`Download ${ex.file}${ex.sizeBytes ? ` (${formatBytes(ex.sizeBytes)})` : ''}`}
                         >

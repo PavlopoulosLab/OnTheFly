@@ -11,7 +11,16 @@
 # proxy) to the tagger, STRING and Flame hosts.
 services:
   onthefly:
-    build: .
+    build:
+      context: .
+      args:
+        # Deploy at example.com/onthefly instead of the domain root by setting ONTHEFLY_BASE_PATH=/onthefly/
+        # and rebuilding (docker compose build): it is baked into the frontend's JS/HTML, so changing it
+        # needs a rebuild, not just a restart. Your reverse proxy must strip this same prefix before
+        # forwarding to the container, e.g. Apache:
+        #   ProxyPass        /onthefly/ http://127.0.0.1:8084/
+        #   ProxyPassReverse /onthefly/ http://127.0.0.1:8084/
+        BASE_PATH: ${ONTHEFLY_BASE_PATH:-/}
     image: onthefly:3.0.0
     container_name: onthefly
     ports:
@@ -52,12 +61,23 @@ services:
     # about 1 GB at peak). Raise them on a large server.
     mem_limit: ${ONTHEFLY_MEM_LIMIT:-6g}
     cpus: ${ONTHEFLY_CPUS:-4}
-    # Optional: a read-only root file system. Everything the app writes goes to /data, /tmp and the
-    # LibreOffice profile in /home/onthefly, so these need to stay writable:
-    # read_only: true
-    # tmpfs:
-    #   - /tmp
-    #   - /home/onthefly:uid=10001,gid=10001,mode=0700
+    # Read-only root file system: the app only ever writes to /data (the named volume below), /tmp
+    # (conversion scratch space) and the LibreOffice profile in /home/onthefly, so only those need to
+    # stay writable. Sized tmpfs mounts keep a burst of conversions from filling the host's disk outside
+    # the ONTHEFLY_MAX_STORAGE_MB accounting, which only covers /data.
+    read_only: true
+    tmpfs:
+      - /tmp:size=2g,uid=10001,gid=10001,mode=1777
+      - /home/onthefly:size=256m,uid=10001,gid=10001,mode=0700
+    # Give an in-flight conversion (up to ONTHEFLY_CONVERT_TIMEOUT_S) a chance to finish on shutdown
+    # instead of being SIGKILLed by compose's 10s default grace period.
+    stop_grace_period: ${ONTHEFLY_STOP_GRACE:-200s}
+    # Cap log growth on long-running hosts; the default json-file driver has no size limit otherwise.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     restart: unless-stopped
 
 volumes:
