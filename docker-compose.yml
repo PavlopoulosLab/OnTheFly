@@ -43,6 +43,8 @@ services:
       EUROPEPMC_URL: ${EUROPEPMC_URL:-https://www.ebi.ac.uk/europepmc/webservices/rest}
       NORMA_URL: ${NORMA_URL:-https://normaviz.org}
       ARENA3D_URL: ${ARENA3D_URL:-https://www.arena3d.org}
+      JENSENLAB_API_URL: ${JENSENLAB_API_URL:-https://api.jensenlab.org}
+      GPROFILER_URL: ${GPROFILER_URL:-https://biit.cs.ut.ee/gprofiler}
       # Addresses of the reverse proxy whose X-Forwarded-For header is trusted (per-client limits use it).
       # A proxy in another container reaches this one from the Docker network: e.g. FORWARDED_ALLOW_IPS=172.18.0.0/16.
       # Never "*" when the port is reachable without the proxy: clients could then pick their own address.

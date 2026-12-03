@@ -11,7 +11,9 @@ import type { CategoryKey, DocumentSection, EntityRef, LoadedDocument, ProteinIn
 import { parseRefKey, refKey } from '../types'
 import type { ParamItem } from '../params/runParams'
 import type { Mention } from './grouping'
-import { geneFile, geneRows, type GeneFormat } from './geneExport'
+import { annotationFile, flattenDocument, type AnnotationFormat } from './annotationExport'
+import { mapGenes } from '../api'
+import { geneFile, geneRows, mainTaxid, mappedGeneFile, ORTHOLOG_ORGANISMS, type GeneFormat, type MappedGeneFormat } from './geneExport'
 import { groupEntities } from './grouping'
 import type { EntityRow, SortKey, SortState } from './rows'
 import {
@@ -195,10 +197,46 @@ export default function EntityTable({
   const downloadCsv = () =>
     saveFile(csvFileName(scopeName, activeTab), 'text/csv;charset=utf-8', '\ufeff' + rowsToCsv(visible, { includeDocuments: showDocs, proteinInfo, shown }))
   const genes = useMemo(() => geneRows(rows, selected, proteinInfo), [rows, selected, proteinInfo])
+  const downloadAnnotations = (format: AnnotationFormat) => {
+    const targets = showDocs ? docs : docs.filter((d) => d.info.id === scopeDocId)
+    const flat = targets.map((d, i) => flattenDocument(d, i, proteinInfo)).filter((d): d is NonNullable<typeof d> => d !== null)
+    if (flat.length === 0) return
+    const base = csvFileName(showDocs ? 'all documents' : (scopeDoc?.info.name ?? 'document'), 'all').replace(/_all\.csv$/, '_annotations')
+    const f = annotationFile(flat, format, base)
+    const blob = new Blob([f.data], { type: f.type })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = f.name
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 0)
+  }
   const downloadGenes = (format: GeneFormat) => {
     const base = csvFileName(scopeName, 'all').replace(/_all\.csv$/, '')
     const f = geneFile(genes.rows, format, base)
     saveFile(f.name, `${f.type};charset=utf-8`, f.data)
+  }
+  // Ids in other databases and orthologs, mapped by g:Profiler (one organism at a time).
+  const mappable = useMemo(() => mainTaxid(genes.rows), [genes.rows])
+  const [orthologChoice, setOrthologTaxid] = useState(10090)
+  const orthologTaxid = orthologChoice === mappable.taxid ? (mappable.taxid === 9606 ? 10090 : 9606) : orthologChoice
+  const [mapState, setMapState] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null })
+  const downloadMapped = async (format: MappedGeneFormat) => {
+    if (mappable.taxid === null || mappable.rows.length === 0) return
+    const ortholog = format === 'orthologs' ? orthologTaxid : undefined
+    setMapState({ busy: true, error: null })
+    try {
+      const res = await mapGenes(mappable.taxid, mappable.rows.map((r) => r.id), ortholog)
+      const base = csvFileName(scopeName, 'all').replace(/_all\.csv$/, '')
+      const name = ORTHOLOG_ORGANISMS.find((o) => o.taxid === ortholog)?.name ?? ''
+      const f = mappedGeneFile(mappable.rows, res.genes, format, base, name)
+      saveFile(f.name, `${f.type};charset=utf-8`, f.data)
+      setMapState({ busy: false, error: null })
+    } catch (e) {
+      setMapState({ busy: false, error: e instanceof Error ? e.message : 'The genes could not be mapped.' })
+    }
   }
 
   // --- tab bar keyboard navigation (WAI-ARIA tabs, automatic activation) ------
@@ -344,6 +382,63 @@ export default function EntityTable({
               </button>
               <button type="button" role="menuitem" disabled={genes.rows.length === 0} onClick={() => downloadGenes('table')}>
                 Table <span className="et-muted">(.tsv: symbol, Ensembl id, description, mentions, documents)</span>
+              </button>
+              <p className="et-muted et-genes-head">
+                Other identifiers, mapped with{' '}
+                <a href="https://biit.cs.ut.ee/gprofiler/convert" target="_blank" rel="noopener noreferrer">
+                  g:Profiler
+                </a>
+                {mappable.others > 0 && ` (${mappable.rows.length} genes of the main organism; ${mappable.others} of other organisms left out)`}
+              </p>
+              {(['entrez', 'uniprot', 'hgnc'] as const).map((f) => (
+                <button key={f} type="button" role="menuitem" disabled={mappable.rows.length === 0 || mapState.busy} onClick={() => void downloadMapped(f)}>
+                  {f === 'entrez' ? 'Entrez Gene ids' : f === 'uniprot' ? 'UniProt accessions' : 'HGNC ids'}{' '}
+                  <span className="et-muted">(.txt{f === 'uniprot' ? ', Swiss-Prot' : f === 'hgnc' ? ', human genes' : ''})</span>
+                </button>
+              ))}
+              <button type="button" role="menuitem" disabled={mappable.rows.length === 0 || mapState.busy} onClick={() => void downloadMapped('mapped')}>
+                Table with all ids <span className="et-muted">(.tsv: symbol, Ensembl, Entrez, UniProt, HGNC, …)</span>
+              </button>
+              <div className="et-genes-orth">
+                <button type="button" role="menuitem" disabled={mappable.rows.length === 0 || mapState.busy} onClick={() => void downloadMapped('orthologs')}>
+                  Orthologs in
+                </button>
+                <select
+                  aria-label="Organism for the orthologs"
+                  value={orthologTaxid}
+                  onChange={(e) => setOrthologTaxid(Number(e.target.value))}
+                >
+                  {ORTHOLOG_ORGANISMS.filter((o) => o.taxid !== mappable.taxid).map((o) => (
+                    <option key={o.taxid} value={o.taxid}>
+                      {o.name}
+                    </option>
+                  ))}
+                </select>
+                <span className="et-muted">(.tsv, gene for gene)</span>
+              </div>
+              {mapState.busy && <p className="et-muted">Mapping with g:Profiler…</p>}
+              {mapState.error && <p className="notice notice-error">{mapState.error}</p>}
+            </div>
+          </details>
+          <details className="et-genes">
+            <summary title="All annotations (every match with its type and identifiers) in text-mining formats, for NLP pipelines and training data">
+              Download annotations
+            </summary>
+            <div className="et-genes-menu" role="menu">
+              <p className="et-muted">
+                Every match of {showDocs ? 'all documents' : 'this document (all its sheets)'}, with its type and database identifiers
+              </p>
+              <button type="button" role="menuitem" onClick={() => downloadAnnotations('bioc-xml')}>
+                BioC XML <span className="et-muted">(one passage per page)</span>
+              </button>
+              <button type="button" role="menuitem" onClick={() => downloadAnnotations('bioc-json')}>
+                BioC JSON
+              </button>
+              <button type="button" role="menuitem" onClick={() => downloadAnnotations('pubtator')}>
+                PubTator <span className="et-muted">(title + text, tab-separated annotations)</span>
+              </button>
+              <button type="button" role="menuitem" onClick={() => downloadAnnotations('brat')}>
+                BRAT standoff <span className="et-muted">(.zip: .txt + .ann per document, annotation.conf)</span>
               </button>
             </div>
           </details>

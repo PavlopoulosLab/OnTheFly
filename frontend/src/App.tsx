@@ -1044,6 +1044,8 @@ export default function App() {
                     {mainView === 'network' && (
                       <NetworkView
                         onFocusMention={focusMention}
+                        organisms={organisms}
+                        config={config}
                         docs={docs}
                         activeDocId={activeDocId}
                         activeSection={activeSection}

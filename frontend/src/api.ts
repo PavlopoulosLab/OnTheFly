@@ -99,5 +99,53 @@ export const sendNetwork = (req: {
   tool: 'norma' | 'arena3d'
   name: string
   nodes: { name: string; group: string; color: string; mentions: number }[]
-  edges: { source: string; target: string; weight: number }[]
+  edges: { source: string; target: string; weight: number; relation?: string }[]
 }) => request<{ tool: string; url: string }>('/api/network/send', json(req))
+
+/** The document's PDF with the given highlights written in as PDF annotations. */
+export async function annotatedPdf(docId: string, annotations: unknown[]): Promise<Blob> {
+  let res: Response
+  try {
+    res = await fetch(apiPath(`/api/documents/${encodeURIComponent(docId)}/annotated-pdf`), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ annotations }),
+    })
+  } catch {
+    throw new ApiError(0, 'The OnTheFly server could not be reached. Check your connection and try again.')
+  }
+  if (!res.ok) throw await readError(res)
+  return res.blob()
+}
+
+export interface KnownSource {
+  db: string
+  channel: string
+  score?: number | null
+  evidence?: string | null
+  source?: string | null
+  url?: string | null
+}
+
+/** Which pairs are known: STRING (gene–gene), DISEASES/TISSUES and JensenLab knowledge (others). */
+export const checkKnown = (taxid: number, pairs: { a: { type: number; id: string }; b: { type: number; id: string } }[]) =>
+  request<{ results: { checked: boolean; known: boolean; sources: KnownSource[] }[]; notes: string[] }>(
+    '/api/network/known',
+    json({ taxid, pairs }),
+  )
+
+export interface GeneMapping {
+  entrez: string[]
+  uniprot: string[]
+  hgnc: string[]
+  symbol: string
+  description: string
+  orthologs: { gene: string; symbol: string }[]
+}
+
+/** Entrez, UniProt and HGNC ids (and optionally orthologs in another organism) of genes, from g:Profiler. */
+export const mapGenes = (taxid: number, ids: string[], orthologTaxid?: number) =>
+  request<{ organism: string; ortholog_organism: string | null; genes: Record<string, GeneMapping> }>(
+    '/api/genes/map',
+    json({ taxid, ids, ortholog_taxid: orthologTaxid ?? null }),
+  )

@@ -622,3 +622,85 @@
   font-weight: 700;
   font-size: 0.85rem;
 }
+
+/* Significance and typed relations (co-occurrence analysis) */
+.nw-stats > div.is-significant {
+  border-color: #2a9d5c;
+  background: rgba(42, 157, 92, 0.08);
+}
+.nw-relations h4 {
+  margin: 0 0 4px;
+}
+.nw-relations ul {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.82rem;
+}
+.nw-relations li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.nw-relations i,
+.nw-relations-legend i {
+  display: inline-block;
+  width: 12px;
+  height: 4px;
+  border-radius: 2px;
+}
+.nw-rel {
+  display: inline-block;
+  margin: 0 6px 2px 0;
+  padding: 0 6px;
+  border-left: 3px solid var(--rel);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--rel) 14%, transparent);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+.nw-rel.is-negated {
+  text-decoration: line-through;
+  opacity: 0.75;
+}
+
+/* Known vs new associations */
+.nw-known-count {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.nw-known-count.is-known {
+  background: rgba(42, 157, 92, 0.14);
+  color: #1f7a46;
+}
+.nw-known-count.is-new {
+  background: rgba(209, 73, 91, 0.12);
+  color: #b23347;
+}
+.nw-known-box {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 0.82rem;
+}
+.nw-known-box.is-known {
+  border-color: #2a9d5c;
+  background: rgba(42, 157, 92, 0.07);
+}
+.nw-known-box.is-new {
+  border-color: #d1495b;
+  border-style: dashed;
+  background: rgba(209, 73, 91, 0.05);
+}
+.nw-known-box ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+.nw-known-box p {
+  margin: 2px 0 0;
+}

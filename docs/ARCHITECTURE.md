@@ -132,6 +132,9 @@ All JSON; errors are `{"detail": "<human readable message>"}` with a 4xx/5xx sta
 | `POST /api/examples/{file}/load` | – | `DocumentInfo` (201): opens the example as a document, same as uploading it; 404 unknown file, 503 converter not installed, 507 storage full |
 | `POST /api/documents/text` | `{"name"?: str, "text": str}` | `DocumentInfo` (201); 413 too long, 507 storage full |
 | `POST /api/network/send` | `{tool: "norma" \| "arena3d", name, nodes[{name, group, color, mentions}], edges[{source, target, weight}]}` (≤ 2,000 terms, 10,000 links) | `{tool, url}`; the server builds the viewer's payload (`viz.py`), posts it, and accepts only a link to the configured host |
+| `POST /api/network/known` | `{taxid, pairs[{a:{type,id}, b:{type,id}}]}` (≤ 2 MB) | `{results[{checked, known, sources[{db, channel, score, evidence, source, url}]}], notes[]}` in input order: STRING `/api/json/network` (gene–gene, score ≥ 400, one call), JensenLab `Knowledge`/`Experiments` (gene–disease, gene–tissue; chemical–gene and chemical–disease in `Knowledge`), ≤ 80 look-ups per request, cached 24 h (`known.py`) |
+| `POST /api/genes/map` | `{taxid, ids[≤ 5,000], ortholog_taxid?}` | `{organism, ortholog_organism, genes{ensp: {entrez[], uniprot[], hgnc[], symbol, description, orthologs[{gene, symbol}]}}}`: g:Profiler g:Convert (ENTREZGENE_ACC, UNIPROTSWISSPROT_ACC, HGNC_ACC, ENTREZGENE) and g:Orth; taxid → organism from `organisms_list` (cached); 422 unsupported organism, 502/504 upstream errors (`genemap.py`) |
+| `POST /api/documents/{id}/annotated-pdf` | `{annotations[{page, quads[[8 numbers]], color, title, contents}]}` (≤ 32 MB, ≤ 50,000 annotations) | `application/pdf` attachment: the worker (`annotate-pdf`, `pdf_annotate.py`) adds `/Highlight` annotations with QuadPoints computed in the browser from pdf.js text items (`viewer/pdfHighlights.ts`) |
 | `POST /api/documents/literature` | `{"id": str}` (PubMed ID, PMC ID, DOI or article link) | `DocumentInfo` (201): Europe PMC full text (JATS → text: title, abstract, sections, captions; no references) when open access, else title and abstract with a warning; 404 not found, 422 bad id, 502/504 Europe PMC errors (`literature.py`) |
 | `GET /api/documents/{id}/pdf` | – | `application/pdf` |
 | `DELETE /api/documents/{id}` | – | 204 |
@@ -168,6 +171,8 @@ directory, with a timeout (`ONTHEFLY_CONVERT_TIMEOUT_S`, default 180).
 | `NORMA_URL` | `https://normaviz.org` (`POST /api/external`; groups = entity types; links last 24 h) |
 | `ARENA3D_URL` | `https://www.arena3d.org` (`POST /api/open`; layers = entity types; links last 1 h) |
 | `EUROPEPMC_URL` | `https://www.ebi.ac.uk/europepmc/webservices/rest` (articles by PubMed ID, PMC ID or DOI; responses ≤ 30 MB, 45 s timeout) |
+| `JENSENLAB_API_URL` | `https://api.jensenlab.org` (DISEASES/TISSUES/knowledge look-ups for known associations) |
+| `GPROFILER_URL` | `https://biit.cs.ut.ee/gprofiler` (g:Convert, g:Orth) |
 | `FLAME_PUBLIC_URL` | – (public Flame address when `FLAME_URL` is internal; workspace links must point to one of the two) |
 | `SOFFICE_BIN`, `GS_BIN` | `soffice`, `gs` |
 

@@ -52,7 +52,7 @@ export default function ViewerLinks({ network, name, weightLabel }: { network: E
         tool,
         name,
         nodes: network.nodes.map(({ name: n, group, color, mentions }) => ({ name: n, group, color, mentions })),
-        edges: network.edges.map(({ source, target, weight }) => ({ source, target, weight })),
+        edges: network.edges.map(({ source, target, weight, relation }) => ({ source, target, weight, relation })),
       })
       setResult({ tool, url: res.url })
       if (win && !win.closed) {

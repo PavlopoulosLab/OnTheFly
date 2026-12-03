@@ -3,6 +3,7 @@
 import { CATEGORIES, CATEGORY_BY_KEY } from '../categories'
 import type { EntityRow } from '../tables/rows'
 import type { CoEdge } from './network'
+import { RELATION_BY_TYPE } from './relations'
 
 export interface ExportNode {
   /** Unique label (the term's name; made unique when two terms share a name). */
@@ -19,6 +20,8 @@ export interface ExportEdge {
   /** Co-occurrences. */
   weight: number
   dice: number
+  /** The relation stated most often in the sentences (e.g. "inhibits"), or "co-occurrence". */
+  relation: string
 }
 
 export interface ExportNetwork {
@@ -47,7 +50,17 @@ export function exportNetwork(nodes: EntityRow[], edges: CoEdge[]): ExportNetwor
     nodes: outNodes,
     edges: edges
       .filter((e) => nameOf.has(e.a) && nameOf.has(e.b))
-      .map((e) => ({ source: nameOf.get(e.a)!, target: nameOf.get(e.b)!, weight: e.weight, dice: Number(e.dice.toFixed(4)) })),
+      .map((e) => {
+        // A relation stated mostly from b to a is sent as b → a.
+        const flip = e.main?.direction === 'ba'
+        return {
+          source: nameOf.get(flip ? e.b : e.a)!,
+          target: nameOf.get(flip ? e.a : e.b)!,
+          weight: e.weight,
+          dice: Number(e.dice.toFixed(4)),
+          relation: e.main ? RELATION_BY_TYPE[e.main.type].verb : 'co-occurrence',
+        }
+      }),
     groups,
   }
 }

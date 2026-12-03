@@ -41,6 +41,13 @@ OnTheFly 3.0 is a rewrite that keeps the text-mining part of OnTheFly 2.0.
 - Custom terms: the user's own term list, matched in the browser as a "Custom term" category with its own tab, highlights and statistics.
 - Compare runs: "Compare…" opens a copy of a document annotated with another organism (sharing the server's PDF).
 - Help: "Use OnTheFly from scripts" with Python, R and curl examples of the REST API.
+- Co-occurrence significance: every link gets the expected count, PMI/NPMI and a one-sided Fisher exact test with Benjamini–Hochberg FDR q-values; "Links: significant only" (q < 0.05 / 0.01) and −log10 q or NPMI as link strength.
+- Typed relations: co-occurrence sentences are classified by trigger words (inhibits, activates, binds, regulates, is associated with, treats, expressed in; passive voice and negation), giving coloured, directed links with arrows, a relation legend/filter, relation badges on the evidence, and relations as NORMA edge types and Arena3Dweb channels.
+- Known vs new associations: "Check known associations" looks links up in STRING, DISEASES, TISSUES and JensenLab knowledge (POST /api/network/known; setting JENSENLAB_API_URL); known links show their sources and scores, literature-only links are dashed as possibly new, with a known/new filter and CSV columns.
+- Download annotations: BioC XML, BioC JSON, PubTator and BRAT standoff (.zip) with entity types and normalised identifiers.
+- Annotated PDF: the original PDF with the highlights as real PDF highlight annotations (POST /api/documents/{id}/annotated-pdf, written by the sandboxed worker).
+- Document view: "Export page…" saves the current page with its highlights as PNG, JPEG, TIFF or SVG through the figure export dialog.
+- Gene ID mapping: Download genes maps the genes with g:Profiler to Entrez Gene, UniProt or HGNC ids (lists or one table) and to orthologs in another organism (POST /api/genes/map; setting GPROFILER_URL).
 - The sidebar and entity panel scroll on their own, so the page no longer ends abruptly below the document list.
 - The R/Shiny code of OnTheFly 2.0 (server.R, ui.R, global.R, functions*.R, help.R, about.R, install scripts, www/) was removed from the repository; it remains in the git history and in the Docker image pavlopouloslab/onthefly.
 

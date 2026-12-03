@@ -4,23 +4,28 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { CATEGORIES, CATEGORY_BY_KEY } from '../categories'
 import ScopeSwitch from '../components/ScopeSwitch'
+import RunParameters from '../params/RunParameters'
+import { docsInScope, runReport, scopeItem } from '../params/runParams'
 import { effectiveScope as resolveScope, type EntityScope } from '../components/sheets'
 import { targetName } from '../sections'
 import { groupEntities, type Mention } from '../tables/grouping'
 import { buildRows, type EntityRow } from '../tables/rows'
 import { CATEGORY_GROUPS, rowInTab, type CategoryGroup } from '../tables/tabs'
-import type { DocumentSection, LoadedDocument, ProteinInfo, SelectionProps } from '../types'
+import type { AppConfig, DocumentSection, LoadedDocument, Organism, ProteinInfo, SelectionProps } from '../types'
 import { fmt, usePalette, useWidth } from './charts'
+import { checkKnown, type KnownSource } from '../api'
 import { ExportButton } from '../export/ExportDialog'
 import { exportNetwork } from './networkExport'
 import ViewerLinks from './ViewerLinks'
 import { BUNDLE_LIGHT, BUNDLE_STRONG, bundleEdges, smoothPath } from './bundling'
-import { circleLayout, concentricLayout, coOccurrence, forceLayout, type CoEdge, type CoLevel, type Point, type Unit } from './network'
+import { circleLayout, concentricLayout, coOccurrence, forceLayout, type CoEdge, type CoLevel, type Evidence, type Point, type Unit } from './network'
+import { describeRelation, RELATION_BY_TYPE, RELATIONS, type RelationType } from './relations'
 import { rowKey, statsCsv } from './stats'
 import './stats.css'
 
 type Layout = 'force' | 'grouped' | 'circle' | 'concentric'
-type Strength = 'count' | 'dice'
+type Strength = 'count' | 'dice' | 'significance' | 'npmi'
+type Significance = 'all' | '0.05' | '0.01'
 type SizeBy = 'mentions' | 'degree'
 type Labels = 'all' | 'large' | 'none'
 type Bundling = 'off' | 'light' | 'strong'
@@ -39,6 +44,8 @@ interface NetworkViewProps extends SelectionProps {
   proteinInfo: Record<string, ProteinInfo>
   /** Shows a mention in the Document view. */
   onFocusMention?: (m: Mention) => void
+  organisms?: Organism[]
+  config?: AppConfig | null
 }
 
 const HEIGHT = 620
@@ -86,6 +93,8 @@ export default function NetworkView({
   selected,
   onSelect,
   onFocusMention,
+  organisms,
+  config,
 }: NetworkViewProps) {
   const P = usePalette()
   const activeDoc = docs.find((d) => d.info.id === activeDocId)
@@ -110,6 +119,13 @@ export default function NetworkView({
   const [settled, setSettled] = useState<ReadonlyMap<string, Point>>(new Map())
   const [bundling, setBundling] = useState<Bundling>('off')
   const [expandedDocs, setExpandedDocs] = useState<ReadonlySet<string>>(new Set())
+  const [significance, setSignificance] = useState<Significance>('all')
+  const [colorByRelation, setColorByRelation] = useState(true)
+  const [hiddenRelations, setHiddenRelations] = useState<ReadonlySet<RelationType | 'none'>>(new Set())
+  /** Known associations per link key "a|b": from STRING, DISEASES, TISSUES (checked on request). */
+  const [known, setKnown] = useState<ReadonlyMap<string, { checked: boolean; known: boolean; sources: KnownSource[] }>>(new Map())
+  const [knownState, setKnownState] = useState<{ busy: boolean; notes: string[]; error: string | null }>({ busy: false, notes: [], error: null })
+  const [knownFilter, setKnownFilter] = useState<'all' | 'known' | 'new'>('all')
 
   const rows = useMemo(
     () => buildRows(groupEntities(docs, scopeDocId, scopeSection), docs, proteinInfo),
@@ -120,7 +136,68 @@ export default function NetworkView({
     () => rows.filter((r) => presentGroups.some((g) => !hiddenGroups.has(g) && rowInTab(r, g))),
     [rows, presentGroups, hiddenGroups],
   )
-  const net = useMemo(() => coOccurrence(visibleRows, docs, level, maxNodes, minWeight), [visibleRows, docs, level, maxNodes, minWeight])
+  const full = useMemo(
+    () =>
+      coOccurrence(visibleRows, docs, level, maxNodes, minWeight, {
+        docIds: scopeDocId ? new Set([scopeDocId]) : null,
+        section: scopeSection,
+      }),
+    [visibleRows, docs, level, maxNodes, minWeight, scopeDocId, scopeSection],
+  )
+  /** Relation types found in the links, with how many links state each (as their main relation). */
+  const relationCounts = useMemo(() => {
+    const m = new Map<RelationType | 'none', number>()
+    for (const e of full.edges) m.set(e.main?.type ?? 'none', (m.get(e.main?.type ?? 'none') ?? 0) + 1)
+    return m
+  }, [full])
+  const net = useMemo(() => {
+    const maxQ = significance === 'all' ? Infinity : Number(significance)
+    const edges = full.edges.filter((e) => {
+      if (e.q >= maxQ || hiddenRelations.has(e.main?.type ?? 'none')) return false
+      if (knownFilter === 'all') return true
+      const k = known.get(`${e.a}|${e.b}`)
+      return knownFilter === 'known' ? !!k?.known : !!k?.checked && !k.known
+    })
+    const linked = new Set(edges.flatMap((e) => [e.a, e.b]))
+    return { ...full, edges, nodes: full.nodes.filter((r) => linked.has(r.group.id)) }
+  }, [full, significance, hiddenRelations, knownFilter, known])
+
+  /** Checks every link between unambiguous terms against STRING, DISEASES and TISSUES. */
+  const runKnownCheck = async () => {
+    const refOf = (id: string) => {
+      const r = full.nodes.find((n) => n.group.id === id)
+      return r && !r.group.ambiguous ? r.group.candidates[0] : null
+    }
+    const items = full.edges.flatMap((e) => {
+      const a = refOf(e.a)
+      const b = refOf(e.b)
+      return a && b ? [{ key: `${e.a}|${e.b}`, a: { type: a.type, id: a.id }, b: { type: b.type, id: b.id } }] : []
+    })
+    const geneTypes = items.flatMap((x) => [x.a.type, x.b.type]).filter((t) => t > 0)
+    const counts = new Map<number, number>()
+    for (const t of geneTypes) counts.set(t, (counts.get(t) ?? 0) + 1)
+    const taxid = [...counts].sort((x, y) => y[1] - x[1])[0]?.[0] ?? activeDoc?.taxid ?? 9606
+    // Genes of another organism cannot be looked up together with these.
+    const usable = items.filter((x) => (x.a.type <= 0 || x.a.type === taxid) && (x.b.type <= 0 || x.b.type === taxid))
+    setKnownState({ busy: true, notes: [], error: null })
+    try {
+      const res = await checkKnown(taxid, usable.map(({ a, b }) => ({ a, b })))
+      setKnown(new Map(usable.map((x, i) => [x.key, res.results[i]])))
+      setKnownState({ busy: false, notes: res.notes, error: null })
+    } catch (e) {
+      setKnownState({ busy: false, notes: [], error: e instanceof Error ? e.message : 'The databases could not be checked.' })
+    }
+  }
+  const knownCounts = useMemo(() => {
+    let k = 0
+    let n = 0
+    for (const e of full.edges) {
+      const r = known.get(`${e.a}|${e.b}`)
+      if (r?.known) k++
+      else if (r?.checked) n++
+    }
+    return { known: k, novel: n, unchecked: full.edges.length - k - n }
+  }, [full, known])
   const byId = useMemo(() => new Map(net.nodes.map((r) => [r.group.id, r])), [net])
   const adjacency = useMemo(() => {
     const m = new Map<string, { other: string; edge: CoEdge }[]>()
@@ -226,7 +303,10 @@ export default function NetworkView({
   }
 
   // ---- drawing helpers
-  const value = (e: CoEdge) => (strength === 'dice' ? e.dice : e.weight)
+  const value = (e: CoEdge) =>
+    strength === 'dice' ? e.dice : strength === 'significance' ? Math.min(30, -Math.log10(Math.max(1e-300, e.q))) : strength === 'npmi' ? Math.max(0, e.npmi) : e.weight
+  const relationColor = (e: CoEdge) => (e.main ? RELATION_BY_TYPE[e.main.type].color : null)
+  const fmtP = (v: number) => (v < 1e-4 ? v.toExponential(1) : v < 0.01 ? v.toFixed(4) : v.toFixed(3))
   const maxValue = Math.max(1e-9, ...net.edges.map(value))
   const maxMentions = Math.max(1, ...net.nodes.map((r) => r.mentionCount))
   const maxDegree = Math.max(1, ...net.nodes.map((r) => degree(r.group.id)))
@@ -247,8 +327,30 @@ export default function NetworkView({
       'text/csv;charset=utf-8',
       '﻿' +
         statsCsv(
-          ['Term A', 'Type A', 'Term B', 'Type B', 'Co-occurrences', 'Dice'],
-          net.edges.map((e) => [byId.get(e.a)!.name, byId.get(e.a)!.categoryLabel, byId.get(e.b)!.name, byId.get(e.b)!.categoryLabel, e.weight, e.dice.toFixed(3)]),
+          ['Term A', 'Type A', 'Term B', 'Type B', 'Co-occurrences', 'Expected', 'Dice', 'PMI', 'NPMI', 'Fisher p', 'FDR q', 'Main relation', 'Direction', 'Relations (A→B / B→A / undirected / negated)', 'Known', 'Known in'],
+          net.edges.map((e) => [
+            byId.get(e.a)!.name,
+            byId.get(e.a)!.categoryLabel,
+            byId.get(e.b)!.name,
+            byId.get(e.b)!.categoryLabel,
+            e.weight,
+            e.expected.toFixed(2),
+            e.dice.toFixed(3),
+            e.pmi.toFixed(3),
+            e.npmi.toFixed(3),
+            e.p.toExponential(3),
+            e.q.toExponential(3),
+            e.main ? RELATION_BY_TYPE[e.main.type].verb : '',
+            e.main ? (e.main.direction === 'ab' ? 'A→B' : e.main.direction === 'ba' ? 'B→A' : 'undirected') : '',
+            Object.entries(e.relations)
+              .map(([t, c]) => `${t}: ${c!.ab}/${c!.ba}/${c!.none}/${c!.negated}`)
+              .join('; '),
+            (() => {
+              const k = known.get(`${e.a}|${e.b}`)
+              return !k ? 'not checked' : k.known ? 'yes' : k.checked ? 'no' : 'not checkable'
+            })(),
+            (known.get(`${e.a}|${e.b}`)?.sources ?? []).map((s) => `${s.db} ${s.channel}${s.score != null ? ` ${s.score}` : ''}`).join('; '),
+          ]),
         ),
     )
 
@@ -289,10 +391,10 @@ export default function NetworkView({
 
   /** The evidence of a link, grouped by document (in document order). */
   const evidenceByDoc = (e: CoEdge) => {
-    const groups = new Map<string, Unit[]>()
-    for (const u of e.evidence) {
-      if (!groups.has(u.docId)) groups.set(u.docId, [])
-      groups.get(u.docId)!.push(u)
+    const groups = new Map<string, Evidence[]>()
+    for (const ev of e.evidence) {
+      if (!groups.has(ev.unit.docId)) groups.set(ev.unit.docId, [])
+      groups.get(ev.unit.docId)!.push(ev)
     }
     return [...groups].map(([docId, units]) => ({ doc: docs.find((d) => d.info.id === docId), docId, units }))
   }
@@ -325,6 +427,32 @@ export default function NetworkView({
           docCount={docs.length}
         />
       </div>
+
+      <RunParameters
+        view="Co-occurrence analysis"
+        report={runReport(docsInScope(eff, docs, activeDoc), scopeSection, organisms ?? [], config ?? null, [
+          scopeItem(eff, activeDoc, scopeSection, docs.length),
+          { label: 'Co-occurrence unit', value: `${LEVELS.find((l) => l.value === level)!.label} (${fmt(full.totalUnits)} units)` },
+          {
+            label: 'Entity types',
+            value: hiddenGroups.size === 0 ? 'all annotated' : CATEGORY_GROUPS.filter((g) => !hiddenGroups.has(g)).join(', '),
+          },
+          { label: 'Terms', value: `the ${maxNodes} most mentioned; links with at least ${minWeight} co-occurrence${minWeight === 1 ? '' : 's'}` },
+          {
+            label: 'Statistics',
+            value: `one-sided Fisher exact test per pair, Benjamini–Hochberg FDR over ${fmt(full.tests)} pairs; PMI/NPMI; ${significance === 'all' ? 'all links shown' : `links with q < ${significance} shown`}`,
+          },
+          {
+            label: 'Relations',
+            value: level === 'document' ? 'not classified at document level' : 'rule-based trigger words between the two terms (passive voice and negation handled)',
+          },
+          ...(known.size > 0
+            ? [{ label: 'Known associations', value: 'STRING (score ≥ 0.4), DISEASES and TISSUES (knowledge, experiments), JensenLab knowledge' }]
+            : []),
+          { label: 'Link strength', value: strength === 'dice' ? 'Dice coefficient' : strength === 'significance' ? '−log10 FDR q' : strength === 'npmi' ? 'NPMI' : 'co-occurrence count' },
+          { label: 'Layout', value: `${LAYOUTS.find((l) => l.value === layout)!.label}${bundling === 'off' ? '' : `, ${bundling} edge bundling`}` },
+        ])}
+      />
 
       <div className="nw-controls">
         <div className="nw-segment" role="radiogroup" aria-label="Co-occurrence unit">
@@ -365,11 +493,21 @@ export default function NetworkView({
             ))}
           </select>
         </label>
+        <label className="st-control" title="One-sided Fisher exact test per link, Benjamini–Hochberg false discovery rate over all pairs">
+          Links shown{' '}
+          <select value={significance} onChange={(e) => setSignificance(e.target.value as Significance)}>
+            <option value="all">all</option>
+            <option value="0.05">significant (FDR &lt; 0.05)</option>
+            <option value="0.01">significant (FDR &lt; 0.01)</option>
+          </select>
+        </label>
         <label className="st-control">
           Link strength{' '}
           <select value={strength} onChange={(e) => setStrength(e.target.value as Strength)}>
             <option value="count">co-occurrences</option>
             <option value="dice">Dice coefficient</option>
+            <option value="significance">significance (−log10 q)</option>
+            <option value="npmi">NPMI</option>
           </select>
         </label>
         <label className="st-control">
@@ -429,15 +567,84 @@ export default function NetworkView({
         </button>
       </div>
 
+      <div className="nw-types nw-known" role="group" aria-label="Known associations">
+        <button
+          type="button"
+          className="st-btn"
+          onClick={() => void runKnownCheck()}
+          disabled={knownState.busy || full.edges.length === 0}
+          title="Look up every link between unambiguous terms in STRING (gene–gene interactions), DISEASES and TISSUES (gene–disease, gene–tissue; curated and experimental evidence) and in JensenLab's knowledge channel (drug targets and indications)"
+        >
+          {knownState.busy ? 'Checking…' : known.size ? 'Check again' : 'Check known associations'}
+        </button>
+        <span className="st-sub">STRING · DISEASES · TISSUES</span>
+        {known.size > 0 && (
+          <>
+            <span className="nw-known-count is-known">{knownCounts.known} known</span>
+            <span className="nw-known-count is-new">{knownCounts.novel} not in the databases (possibly new)</span>
+            {knownCounts.unchecked > 0 && <span className="st-sub">{knownCounts.unchecked} not checkable</span>}
+            <label className="st-control">
+              Show{' '}
+              <select value={knownFilter} onChange={(e) => setKnownFilter(e.target.value as 'all' | 'known' | 'new')}>
+                <option value="all">all links</option>
+                <option value="known">known only</option>
+                <option value="new">not in the databases only</option>
+              </select>
+            </label>
+          </>
+        )}
+        {knownState.error && <span className="notice notice-error">{knownState.error}</span>}
+        {knownState.notes.map((n) => (
+          <span key={n} className="st-sub">
+            {n}
+          </span>
+        ))}
+      </div>
+
+      {level !== 'document' && relationCounts.size > 0 && (
+        <div className="nw-types nw-relations-legend" role="group" aria-label="Relation types">
+          <label className="nw-type">
+            <input type="checkbox" checked={colorByRelation} onChange={(e) => setColorByRelation(e.target.checked)} />
+            <span className="nw-label">Colour links by relation</span>
+          </label>
+          {[...RELATIONS.map((r) => r.type), 'none' as const]
+            .filter((t) => relationCounts.has(t))
+            .map((t) => {
+              const on = !hiddenRelations.has(t)
+              const def = t === 'none' ? null : RELATION_BY_TYPE[t]
+              return (
+                <label key={t} className={`nw-type${on ? '' : ' is-off'}`}>
+                  <input
+                    type="checkbox"
+                    checked={on}
+                    onChange={() =>
+                      setHiddenRelations((prev) => {
+                        const next = new Set(prev)
+                        if (next.has(t)) next.delete(t)
+                        else next.add(t)
+                        return next
+                      })
+                    }
+                  />
+                  <i style={{ background: def ? def.color : P.baseline }} aria-hidden="true" />
+                  {def ? def.verb : 'co-mentioned only'} <span className="st-sub">({relationCounts.get(t)})</span>
+                </label>
+              )
+            })}
+        </div>
+      )}
+
       <p className="st-sub nw-summary">
-        {fmt(net.nodes.length)} terms and {fmt(net.edges.length)} links: terms are {LEVELS.find((l) => l.value === level)!.hint}. Scroll
+        {fmt(net.nodes.length)} terms and {fmt(net.edges.length)} links
+        {significance !== 'all' && <> (of {fmt(full.edges.length)}; FDR &lt; {significance})</>}
+        {' '}over {fmt(full.totalUnits)} {level === 'document' ? 'documents/sheets' : `${level}s`}: terms are {LEVELS.find((l) => l.value === level)!.hint}. Scroll
         to zoom, drag the background to pan, drag a term to move it; click a term or a link for details.
       </p>
 
       <ViewerLinks
-        network={exportNetwork(net.nodes, net.edges.map((e) => ({ ...e, weight: strength === 'dice' ? Number(e.dice.toFixed(4)) : e.weight })))}
+        network={exportNetwork(net.nodes, net.edges.map((e) => ({ ...e, weight: Number(value(e).toFixed(4)) || 1e-4 })))}
         name={`OnTheFly · ${scopeName} · ${LEVELS.find((l) => l.value === level)!.label.toLowerCase()} co-occurrence`}
-        weightLabel={strength === 'dice' ? 'Dice coefficients' : 'co-occurrence counts'}
+        weightLabel={strength === 'dice' ? 'Dice coefficients' : strength === 'significance' ? '−log10 FDR' : strength === 'npmi' ? 'NPMI' : 'co-occurrence counts'}
       />
 
       <div className="nw-body">
@@ -479,6 +686,18 @@ export default function NetworkView({
               onPointerUp={onPointerUp}
             >
               <rect width={width} height={HEIGHT} fill={P.surface} />
+              <defs>
+                {RELATIONS.filter((r) => r.directed).map((r) => (
+                  <g key={r.type}>
+                    <marker id={`nw-arrow-${r.type}`} viewBox="0 0 10 10" refX="22" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+                      <path d="M0,0 L10,5 L0,10 z" fill={r.color} />
+                    </marker>
+                    <marker id={`nw-arrow-start-${r.type}`} viewBox="0 0 10 10" refX="-12" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+                      <path d="M10,0 L0,5 L10,10 z" fill={r.color} />
+                    </marker>
+                  </g>
+                ))}
+              </defs>
               <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
                 {net.edges.map((e) => {
                   const p = posOf(e.a)
@@ -495,10 +714,13 @@ export default function NetworkView({
                       key={`${e.a}|${e.b}`}
                       d={d}
                       fill="none"
-                      stroke={isFocus ? P.select : lit && active ? P.bar : bundles ? P.bar : P.baseline}
+                      stroke={isFocus ? P.select : colorByRelation && relationColor(e) ? relationColor(e)! : lit && active ? P.bar : bundles ? P.bar : P.baseline}
+                      markerEnd={colorByRelation && e.main && e.main.direction === 'ab' && !bundled ? `url(#nw-arrow-${e.main.type})` : undefined}
+                      markerStart={colorByRelation && e.main && e.main.direction === 'ba' && !bundled ? `url(#nw-arrow-start-${e.main.type})` : undefined}
                       strokeWidth={(isFocus ? baseWidth + 2 : baseWidth) / Math.sqrt(view.k)}
                       strokeOpacity={isFocus ? 1 : lit ? (bundles && !active ? 0.35 : 0.85) : 0.08}
                       strokeLinecap="round"
+                      strokeDasharray={known.get(`${e.a}|${e.b}`)?.checked && !known.get(`${e.a}|${e.b}`)?.known ? '6 4' : undefined}
                       style={{ cursor: 'pointer' }}
                       onPointerDown={(ev) => ev.stopPropagation()}
                       onClick={(ev) => {
@@ -574,7 +796,7 @@ export default function NetworkView({
               const groups = evidenceByDoc(focusEdge)
               const unitName = level === 'document' ? 'documents/sheets' : `${level}s`
               const firstMention = (() => {
-                const u = focusEdge.evidence[0]
+                const u = focusEdge.evidence[0]?.unit
                 return u ? marksIn(u, focusEdge)[0] : undefined
               })()
               return (
@@ -629,7 +851,105 @@ export default function NetworkView({
                       <dt>Documents</dt>
                       <dd>{fmt(groups.length)}</dd>
                     </div>
+                    <div>
+                      <dt title="Units expected to hold both terms if they were independent">Expected by chance</dt>
+                      <dd>{focusEdge.expected.toFixed(2)}</dd>
+                    </div>
+                    <div>
+                      <dt title="Pointwise mutual information log2(observed/expected); normalised to −1…1">PMI (NPMI)</dt>
+                      <dd>
+                        {focusEdge.pmi.toFixed(2)} ({focusEdge.npmi.toFixed(2)})
+                      </dd>
+                    </div>
+                    <div className={focusEdge.q < 0.05 ? 'is-significant' : ''}>
+                      <dt title={`One-sided Fisher exact test over ${fmt(full.totalUnits)} ${unitName}; Benjamini–Hochberg FDR over ${fmt(full.tests)} pairs`}>
+                        Fisher p · FDR q
+                      </dt>
+                      <dd>
+                        {fmtP(focusEdge.p)} · {fmtP(focusEdge.q)} {focusEdge.q < 0.05 ? '✓ significant' : ''}
+                      </dd>
+                    </div>
                   </dl>
+
+                  {(() => {
+                    const k = known.get(`${focusEdge.a}|${focusEdge.b}`)
+                    if (!k) return null
+                    return (
+                      <div className={`nw-known-box ${k.known ? 'is-known' : k.checked ? 'is-new' : ''}`}>
+                        {k.known ? (
+                          <>
+                            <strong>Known association</strong>
+                            <ul>
+                              {k.sources.map((src, i) => (
+                                <li key={i}>
+                                  {src.url ? (
+                                    <a href={src.url} target="_blank" rel="noopener noreferrer">
+                                      {src.db}
+                                    </a>
+                                  ) : (
+                                    src.db
+                                  )}{' '}
+                                  <span className="st-sub">
+                                    {src.channel === 'interaction' ? 'interaction' : src.channel.toLowerCase()}
+                                    {src.score != null ? ` · score ${Number(src.score).toFixed(src.db === 'STRING' ? 3 : 1)}` : ''}
+                                    {src.evidence ? ` · ${src.evidence}` : ''}
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                          </>
+                        ) : k.checked ? (
+                          <>
+                            <strong>Not in STRING, DISEASES or TISSUES</strong>
+                            <p className="st-sub">Found only in these documents: possibly a new association; check the evidence.</p>
+                          </>
+                        ) : (
+                          <p className="st-sub">This pair of entity types is not covered by the databases checked.</p>
+                        )}
+                      </div>
+                    )
+                  })()}
+
+                  {Object.keys(focusEdge.relations).length > 0 && (
+                    <div className="nw-relations">
+                      <h4>Relations stated</h4>
+                      <ul>
+                        {RELATIONS.filter((r) => focusEdge.relations[r.type]).map((r) => {
+                          const c = focusEdge.relations[r.type]!
+                          return (
+                            <li key={r.type}>
+                              <i style={{ background: r.color }} aria-hidden="true" />
+                              {r.directed ? (
+                                <>
+                                  {c.ab > 0 && (
+                                    <span>
+                                      {ra.name} {r.verb} {rb.name} <b>{c.ab}×</b>
+                                    </span>
+                                  )}
+                                  {c.ba > 0 && (
+                                    <span>
+                                      {rb.name} {r.verb} {ra.name} <b>{c.ba}×</b>
+                                    </span>
+                                  )}
+                                  {c.none > 0 && (
+                                    <span>
+                                      {r.verb} <b>{c.none}×</b>
+                                    </span>
+                                  )}
+                                </>
+                              ) : (
+                                <span>
+                                  {ra.name} {r.verb} {rb.name} <b>{c.none + c.ab + c.ba}×</b>
+                                </span>
+                              )}
+                              {c.negated > 0 && <span className="st-sub">· negated {c.negated}×</span>}
+                            </li>
+                          )
+                        })}
+                      </ul>
+                      <p className="st-sub">From trigger words between the two terms in each sentence; check the evidence below.</p>
+                    </div>
+                  )}
 
                   <div className="nw-actions">
                     {keys.length > 0 && (
@@ -666,10 +986,19 @@ export default function NetworkView({
                             {g.doc ? g.doc.info.name : g.docId} <span className="st-sub">({g.units.length})</span>
                           </h5>
                           <ul className="nw-evidence">
-                            {shown.map((u, i) => (
+                            {shown.map((ev, i) => (
                               <li key={i}>
-                                <span className="nw-page">p. {u.page + 1}</span>
-                                {snippet(u, focusEdge)}
+                                <span className="nw-page">p. {ev.unit.page + 1}</span>
+                                {ev.relation && (
+                                  <span
+                                    className={`nw-rel${ev.relation.negated ? ' is-negated' : ''}`}
+                                    style={{ ['--rel' as string]: RELATION_BY_TYPE[ev.relation.type].color }}
+                                    title={`Trigger: “${ev.relation.trigger}”`}
+                                  >
+                                    {describeRelation(ev.relation, ev.aFirst ? ra.name : rb.name, ev.aFirst ? rb.name : ra.name)}
+                                  </span>
+                                )}
+                                {snippet(ev.unit, focusEdge)}
                               </li>
                             ))}
                           </ul>
@@ -727,7 +1056,7 @@ export default function NetworkView({
                         {byId.get(other)?.name}
                       </button>{' '}
                       <span className="st-sub">
-                        {edge.weight}× · Dice {edge.dice.toFixed(2)}
+                        {edge.weight}× · q {fmtP(edge.q)}
                       </span>
                     </li>
                   ))}
@@ -748,7 +1077,7 @@ export default function NetworkView({
                         {byId.get(e.a)?.name} — {byId.get(e.b)?.name}
                       </button>{' '}
                       <span className="st-sub">
-                        {e.weight}× · Dice {e.dice.toFixed(2)}
+                        {e.weight}× · q {fmtP(e.q)}
                       </span>
                     </li>
                   ))}

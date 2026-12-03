@@ -9,6 +9,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import secrets
 import shutil
 import threading
 import time
@@ -24,10 +25,12 @@ from pydantic import BaseModel, Field, StringConstraints, ValidationError
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .config import ACCEPTED_EXTENSIONS, EXTENSION_FORMATS, VERSION, Settings, load_organisms, organisms_by_taxid
-from .convert import ConversionError, convert
+from .convert import ConversionError, convert, run_worker
 from .examples import example_path, list_examples, media_type
 from .flame import FlameError, build_payload, send_to_flame
 from . import viz
+from .genemap import GeneMapError, map_genes
+from .known import check_known
 from .literature import LiteratureError, fetch_article
 from .resolve import StringResolver
 from .security import (
@@ -76,6 +79,8 @@ BODY_LIMITS = {
     "/api/flame": (8 * 1024 * 1024, "The gene lists are too large to send to Flame."),
     "/api/documents/literature": (16 * 1024, "The article identifier is too long."),
     "/api/network/send": (4 * 1024 * 1024, "The network is too large to send."),
+    "/api/network/known": (2 * 1024 * 1024, "Too many links to check."),
+    "/api/genes/map": (1024 * 1024, "Too many genes to map."),
 }
 
 STORAGE_FULL = (
@@ -122,6 +127,7 @@ class NetworkEdgeBody(BaseModel):
     source: Annotated[str, StringConstraints(max_length=400)]
     target: Annotated[str, StringConstraints(max_length=400)]
     weight: float = 1.0
+    relation: Annotated[str, StringConstraints(max_length=60)] = ""
 
 
 class NetworkBody(BaseModel):
@@ -129,6 +135,27 @@ class NetworkBody(BaseModel):
     name: Annotated[str, StringConstraints(max_length=200)] = ""
     nodes: list[NetworkNodeBody] = Field(max_length=5000)
     edges: list[NetworkEdgeBody] = Field(max_length=20000)
+
+
+class RefBody(BaseModel):
+    type: int
+    id: Annotated[str, StringConstraints(max_length=200)]
+
+
+class PairBody(BaseModel):
+    a: RefBody
+    b: RefBody
+
+
+class KnownBody(BaseModel):
+    taxid: int = Field(gt=0)
+    pairs: list[PairBody] = Field(max_length=5000)
+
+
+class GeneMapBody(BaseModel):
+    taxid: int = Field(gt=0)
+    ids: list[Annotated[str, StringConstraints(max_length=200)]] = Field(max_length=5000)
+    ortholog_taxid: int | None = Field(default=None, gt=0)
 
 
 class FlameListBody(BaseModel):
@@ -481,6 +508,42 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             headers={"Content-Disposition": disposition, "Cache-Control": "private, no-store"},
         )
 
+    @app.post("/api/documents/{doc_id}/annotated-pdf")
+    async def annotated_pdf(doc_id: str, request: Request) -> Response:
+        """The document's PDF with the given highlights written in as PDF annotations (built in the worker)."""
+        limit_rate(request, "network")
+        pdf = store.pdf_path(doc_id)
+        if pdf is None:
+            raise HTTPException(404, "This document does not exist or has expired. Please upload it again.")
+        body = bytearray()
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > 32 * 1024 * 1024:
+                raise HTTPException(413, "Too many highlights to write into the PDF.")
+        try:
+            json.loads(bytes(body))
+        except ValueError:
+            raise HTTPException(422, "The highlights are not valid JSON.") from None
+        doc_dir = pdf.parent
+        token = secrets.token_hex(6)  # concurrent requests for one document do not share files
+        spec = doc_dir / f"highlights-{token}.json"
+        out = doc_dir / f"annotated-{token}.pdf"
+        spec.write_bytes(bytes(body))
+        try:
+            await anyio.to_thread.run_sync(
+                lambda: run_worker("annotate-pdf", [pdf.name, spec.name, out.name], doc_dir, settings.convert_timeout_s, "Writing the highlights")
+            )
+            data = out.read_bytes()
+        except ConversionError as exc:
+            raise HTTPException(exc.status, exc.message) from None
+        finally:
+            spec.unlink(missing_ok=True)
+            out.unlink(missing_ok=True)
+        meta = store.read_meta(doc_id) or {}
+        stem = Path(meta.get("name") or "document").stem or "document"
+        disposition = f"attachment; filename=\"annotated.pdf\"; filename*=UTF-8''{quote(stem + '_annotated.pdf')}"
+        return Response(data, media_type="application/pdf", headers={"Content-Disposition": disposition, "Cache-Control": "no-store"})
+
     @app.delete("/api/documents/{doc_id}", status_code=204)
     async def delete_document(doc_id: str) -> Response:
         # Idempotent: deleting an expired document is not an error.
@@ -547,6 +610,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def resolve(body: ResolveBody, request: Request) -> dict:
         limit_rate(request, "resolve")
         return {"proteins": await resolver.resolve(body.taxid, body.ids)}
+
+    @app.post("/api/genes/map")
+    async def map_gene_ids(body: GeneMapBody, request: Request) -> dict:
+        """Entrez, UniProt and HGNC ids, symbols and (optionally) orthologs of genes, from g:Profiler."""
+        limit_rate(request, "network")
+        try:
+            return await map_genes(settings.gprofiler_url, body.taxid, body.ids, body.ortholog_taxid)
+        except GeneMapError as exc:
+            raise HTTPException(exc.status, exc.message) from None
+
+    @app.post("/api/network/known")
+    async def known_associations(body: KnownBody, request: Request) -> dict:
+        """Which links are known: STRING (gene–gene), DISEASES/TISSUES and JensenLab knowledge (others)."""
+        limit_rate(request, "network")
+        return await check_known([p.model_dump() for p in body.pairs], body.taxid, settings.string_url, settings.jensenlab_api_url)
 
     @app.post("/api/network/send")
     async def send_network(body: NetworkBody, request: Request) -> dict:

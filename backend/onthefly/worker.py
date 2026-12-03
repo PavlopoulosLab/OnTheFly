@@ -10,6 +10,7 @@ Tasks (paths are relative to the working directory, which is the document's own 
   spreadsheet <source> <pdf>    -> {"ok": true, "warnings": [str], "sections": [DocumentSection]}
   ocr-image <image> <pdf>       -> {"ok": true, "lines": int, "pages": int}      (RapidOCR, see ocr.py)
   ocr-pdf <in.pdf> <out.pdf>    -> {"ok": true, "ocr_pages": int, "pages": int}
+  annotate-pdf <pdf> <spec.json> <out.pdf> -> {"ok": true, "annotations": int}  (pdf_annotate.py)
 Failures print {"ok": false, "status": int, "message": str} (messages are safe to show to users).
 Exactly one JSON object is printed, on the last line of stdout.
 """
@@ -62,6 +63,13 @@ def _run_task(task: str, args: list[str]) -> dict:
                     return {"ok": True, **ocr_image_to_pdf(Path(args[0]), Path(args[1]))}
                 return {"ok": True, **ocr_pdf(Path(args[0]), Path(args[1]))}
             except OcrError as exc:
+                return {"ok": False, "status": 422, "message": str(exc)}
+        if task == "annotate-pdf" and len(args) == 3:
+            from .pdf_annotate import AnnotateError, annotate_pdf
+
+            try:
+                return {"ok": True, **annotate_pdf(Path(args[0]), Path(args[1]), Path(args[2]))}
+            except AnnotateError as exc:
                 return {"ok": False, "status": 422, "message": str(exc)}
     except ConversionError as exc:
         return {"ok": False, "status": exc.status, "message": exc.message}

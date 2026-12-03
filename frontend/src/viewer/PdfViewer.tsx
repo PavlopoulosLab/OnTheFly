@@ -15,7 +15,12 @@ import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { TextContent } from 'pdfjs-dist/types/src/display/api'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { apiPath } from '../api'
+import { annotatedPdf } from '../api'
+import { serverIdOf } from '../components/docState'
 import FullscreenButton from '../components/FullscreenButton'
+import { ExportButton } from '../export/ExportDialog'
+import { pageSvg } from './pageImage'
+import { canvasMeasure, documentHighlights, pageHighlights } from './pdfHighlights'
 import { ocrKind, ocrPopupNote } from '../components/OcrNotice'
 import type { CategoryKey, DocumentSection, LoadedDocument, ProteinInfo, SelectionProps } from '../types'
 import EntityPopup, { type EntityPopupHandle } from './EntityPopup'
@@ -146,6 +151,67 @@ export default function PdfViewer(props: PdfViewerProps) {
   latest.current = { docId, onPageTexts: props.onPageTexts, onLoadError: props.onLoadError, hasTexts: !!doc.pageTexts }
 
   const scale = zoom === 'fit' ? fitScale : zoom
+
+  // ---- annotated PDF and page figures
+  const [pdfBusy, setPdfBusy] = useState(false)
+  const [pdfError, setPdfError] = useState<string | null>(null)
+  /** The page that fills most of the viewer. */
+  const currentPageIndex = () => {
+    const root = scrollRef.current
+    if (!root) return firstShown
+    const box = root.getBoundingClientRect()
+    let best = firstShown
+    let bestArea = -1
+    for (const [i, el] of pageEls.current) {
+      const r = el.getBoundingClientRect()
+      const area = Math.max(0, Math.min(r.bottom, box.bottom) - Math.max(r.top, box.top)) * Math.max(0, Math.min(r.right, box.right) - Math.max(r.left, box.left))
+      if (area > bestArea) {
+        bestArea = area
+        best = i
+      }
+    }
+    return best
+  }
+  const pageSizeCss = (index: number) => {
+    const s = loaded?.sizes[index]
+    return s ? { width: Math.round((s.width * 96) / 72), height: Math.round((s.height * 96) / 72) } : undefined
+  }
+  const pageHighlightsOf = async (index: number) => {
+    const ann = doc.annotation
+    if (!loaded || !ann || !ann.pages[index]) return []
+    const tc = await loaded.textContentOf(index)
+    return pageHighlights(
+      index,
+      tc.items as never[],
+      ann.pages[index].matches,
+      ann.entities,
+      proteinInfo,
+      visibleCategories,
+      tc.styles as Record<string, { fontFamily?: string }>,
+      canvasMeasure(),
+    )
+  }
+  const downloadAnnotated = async () => {
+    if (!loaded) return
+    setPdfBusy(true)
+    setPdfError(null)
+    try {
+      const specs = await documentHighlights(loaded.pdf, loaded.textContentOf, doc, proteinInfo, visibleCategories)
+      const blob = await annotatedPdf(serverIdOf(doc.info.id), specs)
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `${doc.info.name.replace(/\.[^.]+$/, '')}_annotated.pdf`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 0)
+    } catch (e) {
+      setPdfError(e instanceof Error ? e.message : 'The annotated PDF could not be created.')
+    } finally {
+      setPdfBusy(false)
+    }
+  }
   // Full screen shows the whole main area (tabs, legend and document), as the button on the tabs row does.
   const fullscreenTarget = useCallback(() => scrollRef.current?.closest<HTMLElement>('.viewer-panel') ?? null, [])
 
@@ -755,9 +821,37 @@ export default function PdfViewer(props: PdfViewerProps) {
         <button type="button" onClick={() => zoomBy(ZOOM_STEP)} disabled={!loaded || scale >= MAX_SCALE} aria-label="Zoom in" title="Zoom in (or Ctrl/⌘ + scroll, pinch)">
           +
         </button>
+        <button
+          type="button"
+          className="otf-tool-btn"
+          onClick={() => void downloadAnnotated()}
+          disabled={!loaded || !doc.annotation || pdfBusy}
+          title="Download the PDF with the highlights embedded as PDF annotations (opens in any PDF reader; the legend's hidden types are left out)"
+        >
+          {pdfBusy ? 'Preparing…' : 'Annotated PDF'}
+        </button>
+        <ExportButton
+          className="otf-tool-btn"
+          label="Export page…"
+          disabled={!loaded}
+          size={() => (loaded ? pageSizeCss(currentPageIndex()) : undefined)}
+          getSvg={async (dpi) => {
+            if (!loaded) return null
+            const index = currentPageIndex()
+            const highlights = await pageHighlightsOf(index)
+            return pageSvg(loaded.pdf, index, highlights, dpi)
+          }}
+          fileBase={`${doc.info.name.replace(/\.[^.]+$/, '').replace(/[^\w.-]+/g, '_').slice(0, 60)}_page`}
+          title="The page on screen with its highlights, as a figure"
+        />
         <FullscreenButton target={fullscreenTarget} />
       </div>
 
+      {pdfError && (
+        <div className="otf-banner otf-banner-error" role="alert">
+          {pdfError}
+        </div>
+      )}
       {doc.status === 'error' && doc.error && doc.error !== loadError && (
         <div className="otf-banner otf-banner-error" role="alert">
           {doc.error}

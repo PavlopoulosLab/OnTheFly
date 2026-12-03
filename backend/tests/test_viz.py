@@ -30,7 +30,7 @@ def test_payloads_use_entity_types_as_groups_and_layers():
     assert n["settings"]["showGroupHulls"] is True
     a = arena_payload(nodes, edges)
     assert a["edges"][1] == {"source": "TP53", "target": "breast cancer", "source_layer": "Genes/proteins",
-                             "target_layer": "Diseases & phenotypes", "weight": 2.0}
+                             "target_layer": "Diseases & phenotypes", "weight": 2.0, "channel": "co-occurrence"}
     assert {x["layer"] for x in a["nodes"]} == {"Genes/proteins", "Diseases & phenotypes"}
 
 

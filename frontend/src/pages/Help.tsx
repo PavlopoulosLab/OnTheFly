@@ -286,6 +286,17 @@ export default function Help({ config, organisms, examples }: HelpProps) {
             (or <kbd>N</kbd> / <kbd>P</kbd>) go to the next or previous highlight, <kbd>Home</kbd> / <kbd>End</kbd> to
             the first or last one; <kbd>Enter</kbd> opens its card and <kbd>Escape</kbd> closes it.
           </li>
+          <li>
+            <strong>Annotated PDF</strong> (toolbar) downloads the original PDF with every highlight embedded as a real
+            PDF highlight annotation, in its entity type's colour, with the term, type and database identifier as the
+            annotation's note. It opens in any PDF reader (Acrobat, Preview, Zotero…) and can be shared. Hidden entity
+            types (colour legend) are left out.
+          </li>
+          <li>
+            <strong>Export page…</strong> saves the page you are looking at, with its highlights, as a figure (PNG, JPEG,
+            TIFF or SVG) through the same export dialog as the charts, at the resolution you choose; the page keeps its
+            real size.
+          </li>
         </ul>
       </Section>
 
@@ -459,8 +470,38 @@ export default function Help({ config, organisms, examples }: HelpProps) {
             highlight its neighbours; click it to list its strongest partners and select it; click a link (or a partner)
             for its details: the two terms with their types, how often they occur together, the Dice coefficient, each
             term's mentions and links, buttons to select both or show them in the document, and the evidence grouped by
-            document: each sentence with its page, trimmed to the context around the two highlighted terms. <em>SVG</em> and <em>CSV</em>{' '}
-            download the picture and the links.
+            document: each sentence with its page, trimmed to the context around the two highlighted terms.{' '}
+            <em>Export…</em> and <em>CSV</em> download the picture and the links.
+          </li>
+          <li>
+            <strong>Significance.</strong> Frequent terms co-occur often by chance, so every link is also tested: the
+            one-sided Fisher exact (hypergeometric) test asks whether the two terms share more units (sentences,
+            paragraphs or documents) than expected from how common each one is, and the p-values are corrected for the
+            number of links with the Benjamini–Hochberg false discovery rate (q). The link panel shows the observed and
+            expected counts, the pointwise mutual information (PMI, and normalised NPMI from −1 to 1), p and q.{' '}
+            <em>Links: significant only (q &lt; 0.05 or 0.01)</em> keeps the links that are unlikely to be chance, and
+            the link strength can be the significance (−log<sub>10</sub> q) or NPMI. Report the unit, the filter and the
+            correction with the network (they are in <em>Parameters used</em> and in the CSV).
+          </li>
+          <li>
+            <strong>Typed relations.</strong> In sentence and paragraph units each co-occurrence is classified by the
+            trigger words between the two terms: <em>inhibits</em> (inhibit, suppress, block, downregulate…),{' '}
+            <em>activates</em> (activate, induce, upregulate, promote…), <em>binds</em> (bind, interact, complex…),{' '}
+            <em>regulates</em>, <em>is associated with</em> (associated, linked, correlated, risk…),{' '}
+            <em>treats</em> and <em>expressed in</em>. Passive sentences (“A is inhibited by B”) reverse the direction
+            and negations (“does not inhibit”) are counted apart. Each link takes its most frequent relation: it is
+            coloured by it and drawn with an arrow when the relation is directed; the legend hides or shows each
+            relation, and the evidence lists the relation of each sentence. This is a rule-based method: check the
+            evidence before relying on a relation.
+          </li>
+          <li>
+            <strong>Known or new?</strong> <em>Check known associations</em> looks up every link between unambiguous
+            terms in curated and experimental databases: STRING interactions (gene–gene, combined score ≥ 0.4), DISEASES
+            (gene–disease) and TISSUES (gene–tissue), knowledge and experiments channels, and JensenLab's knowledge
+            channel for drugs (chemical–gene, chemical–disease). Their text-mining channels are not used, since they come
+            from the literature itself. Known links are counted and shown in the link panel with their source and score;
+            links that are not in the databases are drawn dashed as <em>possibly new</em>, and <em>Show</em> keeps only
+            known or only possibly-new links. Pairs of other types (e.g. disease–tissue) cannot be checked.
           </li>
         </ul>
       </Section>
@@ -569,6 +610,22 @@ export default function Help({ config, organisms, examples }: HelpProps) {
             table (symbol, Ensembl id, description, mentions, documents).
           </li>
           <li>
+            <strong>Other gene identifiers and orthologs.</strong> The same menu maps the genes with{' '}
+            <ExtLink href="https://biit.cs.ut.ee/gprofiler/convert">g:Profiler</ExtLink> to Entrez Gene ids, UniProt
+            (Swiss-Prot) accessions or HGNC ids (human genes), as lists or as one table with all ids. <em>Orthologs in</em>{' '}
+            (mouse, rat, zebrafish, fly, worm, yeast, human…) lists each gene with its ortholog's symbol and Ensembl id, so
+            a human and a mouse run can be compared gene for gene. Genes are mapped one organism at a time (the organism
+            with most genes in the list); their Ensembl protein ids are sent to g:Profiler.
+          </li>
+          <li>
+            <strong>Download annotations</strong> (Entities tab) saves every match of the document, or of all documents,
+            with its entity type and database identifier in standard text-mining formats, for NLP pipelines and training
+            data: <em>BioC XML</em> and <em>BioC JSON</em> (one passage per page), <em>PubTator</em> (title, text and
+            tab-separated annotations) and <em>BRAT standoff</em> (a .zip with a .txt and .ann file per document and an{' '}
+            <code>annotation.conf</code>). Identifiers are written as STRING:taxid.ENSP, PubChem:CID, NCBITaxon:…, GO:…,
+            DOID:…, BTO:… and so on; ambiguous matches keep all their candidates.
+          </li>
+          <li>
             <strong>Custom terms</strong> (Annotation options): your own list of words or names, one per line (e.g. a
             lab's gene panel). They are highlighted as <em>Custom term</em> (whole words, any letter case), get their own
             tab in the tables, and count in the statistics and networks. Tick <em>Custom term</em> among the entity types,
@@ -590,6 +647,12 @@ export default function Help({ config, organisms, examples }: HelpProps) {
             To find entities, the text of your documents is sent to the JensenLab tagger (
             <ExtLink href={taggerUrl}>{taggerUrl.replace(/^https?:\/\//, '')}</ExtLink>). Identifiers of the recognised
             genes/proteins are sent to <ExtLink href="https://string-db.org">STRING</ExtLink> to look up their names.
+          </li>
+          <li>
+            Only when you ask for them: the identifiers of linked terms are sent to STRING and to the JensenLab API (
+            <em>Check known associations</em>), gene identifiers to g:Profiler (other identifiers and orthologs), networks
+            to NORMA or Arena3Dweb, and article ids to Europe PMC. <em>Annotated PDF</em> sends the highlight positions to
+            the OnTheFly server, which writes them into the document's PDF.
           </li>
           <li>
             Only when you click the send button are the <strong>selected gene lists</strong> (named after your documents

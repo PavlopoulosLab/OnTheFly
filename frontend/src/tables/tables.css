@@ -451,3 +451,17 @@ th[aria-sort='descending'] .et-sort-icon {
   color: var(--muted, #5f6b7a);
   cursor: default;
 }
+.et-genes-menu .et-genes-head {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border, #d9dde3);
+}
+.et-genes-orth {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.et-genes-orth select {
+  font-size: 0.82rem;
+}

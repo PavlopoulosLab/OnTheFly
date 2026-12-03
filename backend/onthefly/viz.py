@@ -62,7 +62,8 @@ def validate(nodes: list[dict], edges: list[dict]) -> tuple[list[dict], list[dic
                 w = float(e.get("weight", 1))
             except (TypeError, ValueError):
                 w = 1.0
-            clean_edges.append({"source": s, "target": t, "weight": w if w > 0 else 1.0})
+            relation = clean_name(e.get("relation") or "")[:60] or "co-occurrence"
+            clean_edges.append({"source": s, "target": t, "weight": w if w > 0 else 1.0, "relation": relation})
     if not clean_edges:
         raise VizError(422, "The network has no links to send.")
     return clean_nodes, clean_edges
@@ -75,7 +76,7 @@ def norma_payload(name: str, nodes: list[dict], edges: list[dict]) -> dict:
         g["members"].append(n["name"])
     return {
         "name": clean_name(name) or "OnTheFly co-occurrence network",
-        "edges": [{"source": e["source"], "target": e["target"], "weight": e["weight"]} for e in edges],
+        "edges": [{"source": e["source"], "target": e["target"], "weight": e["weight"], "type": e["relation"]} for e in edges],
         "nodes": [{"id": n["name"], "entity type": n["group"], "mentions": n["mentions"]} for n in nodes],
         "groups": list(groups.values()),
         "expression": {n["name"]: n["color"] for n in nodes},
@@ -94,6 +95,7 @@ def arena_payload(nodes: list[dict], edges: list[dict]) -> dict:
                 "source_layer": layer[e["source"]],
                 "target_layer": layer[e["target"]],
                 "weight": e["weight"],
+                "channel": e["relation"],
             }
             for e in edges
         ],

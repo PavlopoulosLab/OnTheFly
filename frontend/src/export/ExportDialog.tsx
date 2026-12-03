@@ -38,15 +38,19 @@ function download(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 0)
 }
 
+/** The SVG to export, built for a resolution (e.g. a document page rendered at that resolution); may be async. */
+export type SvgSource = (dpi: number) => SVGSVGElement | null | Promise<SVGSVGElement | null>
+
 interface ExportDialogProps {
-  /** The SVG to export (looked up when the dialog opens). */
-  getSvg: () => SVGSVGElement | null
+  getSvg: SvgSource
+  /** Size in CSS pixels when known in advance (then getSvg is only called on export). */
+  size?: { width: number; height: number }
   fileBase: string
   title: string
   onClose: () => void
 }
 
-export function ExportDialog({ getSvg, fileBase, title, onClose }: ExportDialogProps) {
+export function ExportDialog({ getSvg, size: knownSize, fileBase, title, onClose }: ExportDialogProps) {
   const initial = readPrefs()
   const [format, setFormat] = useState<ImageFormat>(initial.format)
   const [dpiChoice, setDpiChoice] = useState<string>(DPI_CHOICES.includes(initial.dpi) ? String(initial.dpi) : 'custom')
@@ -56,8 +60,12 @@ export function ExportDialog({ getSvg, fileBase, title, onClose }: ExportDialogP
   const [error, setError] = useState<string | null>(null)
   const headingId = useId()
   const dialog = useRef<HTMLDivElement>(null)
-  const svg = getSvg()
-  const size = svg ? svgSize(svg) : null
+  const [svg] = useState(() => {
+    if (knownSize) return null
+    const r = getSvg(96)
+    return r instanceof Promise ? null : r
+  })
+  const size = knownSize ?? (svg ? svgSize(svg) : null)
   const dpi = dpiChoice === 'custom' ? Number(customDpi) : Number(dpiChoice)
   const dpiValid = Number.isFinite(dpi) && dpi >= 72 && dpi <= 2400
   const px = size && dpiValid ? rasterSize(size.width, size.height, dpi) : null
@@ -75,11 +83,12 @@ export function ExportDialog({ getSvg, fileBase, title, onClose }: ExportDialogP
   }, [onClose])
 
   const run = async () => {
-    const el = getSvg()
-    if (!el || !dpiValid) return
+    if (!dpiValid) return
     setBusy(true)
     setError(null)
     try {
+      const el = await getSvg(dpi)
+      if (!el) throw new Error('There is nothing to export here.')
       const { blob } = await exportImage(el, format, dpi, transparent && canTransparent ? null : '#ffffff')
       download(blob, `${fileBase}_${format === 'svg' ? 'vector' : `${Math.round(dpi)}dpi`}.${EXTENSION[format]}`)
       savePrefs({ format, dpi, transparent })
@@ -103,7 +112,7 @@ export function ExportDialog({ getSvg, fileBase, title, onClose }: ExportDialogP
       <div className="modal ex-dialog" role="dialog" aria-modal="true" aria-labelledby={headingId} ref={dialog}>
         <h2 id={headingId}>Export image</h2>
         <p className="modal-lead">{title}</p>
-        {!svg ? (
+        {!size ? (
           <p className="notice notice-error">There is no chart to export here.</p>
         ) : (
           <>
@@ -169,7 +178,7 @@ export function ExportDialog({ getSvg, fileBase, title, onClose }: ExportDialogP
           <button type="button" className="btn btn-secondary" onClick={onClose}>
             Cancel
           </button>
-          <button type="button" className="btn btn-primary" onClick={() => void run()} disabled={!svg || !dpiValid || tooLarge || busy}>
+          <button type="button" className="btn btn-primary" onClick={() => void run()} disabled={!size || !dpiValid || tooLarge || busy}>
             {busy ? 'Exporting…' : `Export ${FORMAT_LABEL[format].split(' ')[0]}`}
           </button>
         </div>
@@ -181,16 +190,20 @@ export function ExportDialog({ getSvg, fileBase, title, onClose }: ExportDialogP
 /** "Export…" button plus its dialog. */
 export function ExportButton({
   getSvg,
+  size,
   fileBase,
   title,
   className = 'st-btn',
   disabled,
+  label = 'Export…',
 }: {
-  getSvg: () => SVGSVGElement | null
+  getSvg: SvgSource
+  size?: { width: number; height: number } | (() => { width: number; height: number } | undefined)
   fileBase: string
   title: string
   className?: string
   disabled?: boolean
+  label?: string
 }) {
   const [open, setOpen] = useState(false)
   return (
@@ -202,9 +215,17 @@ export function ExportButton({
         disabled={disabled}
         title="Export as a publication-quality image: PNG, JPEG, TIFF or SVG, at the resolution you choose"
       >
-        Export…
+        {label}
       </button>
-      {open && <ExportDialog getSvg={getSvg} fileBase={fileBase} title={title} onClose={() => setOpen(false)} />}
+      {open && (
+        <ExportDialog
+          getSvg={getSvg}
+          size={typeof size === 'function' ? size() : size}
+          fileBase={fileBase}
+          title={title}
+          onClose={() => setOpen(false)}
+        />
+      )}
     </>
   )
 }

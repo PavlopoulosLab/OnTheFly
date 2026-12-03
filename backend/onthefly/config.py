@@ -159,6 +159,10 @@ class Settings:
     europepmc_url: str = "https://www.ebi.ac.uk/europepmc/webservices/rest"
     # Network viewers of the Pavlopoulos Lab, for co-occurrence networks.
     norma_url: str = "https://normaviz.org"
+    # JensenLab API (DISEASES, TISSUES, knowledge channels), for known associations.
+    jensenlab_api_url: str = "https://api.jensenlab.org"
+    # g:Profiler, for gene id mapping (Entrez, UniProt, HGNC) and orthologs.
+    gprofiler_url: str = "https://biit.cs.ut.ee/gprofiler"
     arena3d_url: str = "https://www.arena3d.org"
     # Interactive API documentation at /api/docs (loads Swagger UI from a CDN).
     api_docs: bool = False
@@ -206,6 +210,8 @@ class Settings:
             flame_public_url=public or None,
             europepmc_url=os.environ.get("EUROPEPMC_URL", "https://www.ebi.ac.uk/europepmc/webservices/rest").rstrip("/"),
             norma_url=os.environ.get("NORMA_URL", "https://normaviz.org").rstrip("/"),
+            jensenlab_api_url=os.environ.get("JENSENLAB_API_URL", "https://api.jensenlab.org").rstrip("/"),
+            gprofiler_url=os.environ.get("GPROFILER_URL", "https://biit.cs.ut.ee/gprofiler").rstrip("/"),
             arena3d_url=os.environ.get("ARENA3D_URL", "https://www.arena3d.org").rstrip("/"),
             api_docs=_env_bool("ONTHEFLY_API_DOCS", False),
             rate_limits=_env_bool("ONTHEFLY_RATE_LIMITS", True),
