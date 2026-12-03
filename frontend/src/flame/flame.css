@@ -456,3 +456,9 @@
   font-size: 0.72rem;
   font-weight: 700;
 }
+
+.upset-tools {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 4px;
+}

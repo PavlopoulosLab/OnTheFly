@@ -27,6 +27,8 @@ from .config import ACCEPTED_EXTENSIONS, EXTENSION_FORMATS, VERSION, Settings, l
 from .convert import ConversionError, convert
 from .examples import example_path, list_examples, media_type
 from .flame import FlameError, build_payload, send_to_flame
+from . import viz
+from .literature import LiteratureError, fetch_article
 from .resolve import StringResolver
 from .security import (
     ClientLimits,
@@ -62,6 +64,7 @@ RATE_LIMITS = {
     "annotate": (600, RATE_WINDOW_S),
     "resolve": (600, RATE_WINDOW_S),
     "flame": (60, RATE_WINDOW_S),
+    "network": (60, RATE_WINDOW_S),
 }
 CLIENT_CONVERSIONS = 6
 
@@ -71,6 +74,8 @@ BODY_LIMITS = {
     "/api/annotate": (6 * MAX_ANNOTATE_CHARS + 1024 * 1024, "The document is too long to annotate in one request."),
     "/api/resolve": (512 * 1024, f"Too many identifiers in one request (at most {MAX_RESOLVE_IDS:,})."),
     "/api/flame": (8 * 1024 * 1024, "The gene lists are too large to send to Flame."),
+    "/api/documents/literature": (16 * 1024, "The article identifier is too long."),
+    "/api/network/send": (4 * 1024 * 1024, "The network is too large to send."),
 }
 
 STORAGE_FULL = (
@@ -100,6 +105,30 @@ class ResolveBody(BaseModel):
     taxid: int = Field(gt=0)
     # Malformed ids are skipped by the resolver (best effort); the length cap keeps the body small.
     ids: list[Annotated[str, StringConstraints(max_length=200)]] = Field(max_length=MAX_RESOLVE_IDS)
+
+
+class LiteratureBody(BaseModel):
+    id: Annotated[str, StringConstraints(max_length=300)]
+
+
+class NetworkNodeBody(BaseModel):
+    name: Annotated[str, StringConstraints(max_length=400)]
+    group: Annotated[str, StringConstraints(max_length=200)] = ""
+    color: Annotated[str, StringConstraints(max_length=20)] = ""
+    mentions: int = 0
+
+
+class NetworkEdgeBody(BaseModel):
+    source: Annotated[str, StringConstraints(max_length=400)]
+    target: Annotated[str, StringConstraints(max_length=400)]
+    weight: float = 1.0
+
+
+class NetworkBody(BaseModel):
+    tool: Literal["norma", "arena3d"]
+    name: Annotated[str, StringConstraints(max_length=200)] = ""
+    nodes: list[NetworkNodeBody] = Field(max_length=5000)
+    edges: list[NetworkEdgeBody] = Field(max_length=20000)
 
 
 class FlameListBody(BaseModel):
@@ -270,7 +299,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(507, STORAGE_FULL)
 
     async def convert_and_register(
-        request: Request, doc_id: str, doc_dir: Path, src: Path, ext: str, name: str, size: int
+        request: Request,
+        doc_id: str,
+        doc_dir: Path,
+        src: Path,
+        ext: str,
+        name: str,
+        size: int,
+        extra_warnings: list[str] | None = None,
     ) -> dict:
         """Convert a stored original to PDF and write its metadata; removes the document on failure.
 
@@ -314,7 +350,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "pdfUrl": f"/api/documents/{doc_id}/pdf",
             "sizeBytes": size,
             "sourceFormat": result.source_format,
-            "warnings": result.warnings,
+            "warnings": [*(extra_warnings or []), *result.warnings],
         }
         if result.sections:
             info["sections"] = result.sections
@@ -411,6 +447,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         src.write_bytes(data)
         return await convert_and_register(request, doc_id, doc_dir, src, ".txt", name, len(data))
 
+    @app.post("/api/documents/literature", status_code=201)
+    async def create_literature_document(body: LiteratureBody, request: Request) -> dict:
+        """An article from Europe PMC (full text if open access, else title and abstract) as a new document."""
+        async with conversion_quota(request):
+            try:
+                article = await fetch_article(settings.europepmc_url, body.id)
+            except LiteratureError as exc:
+                raise HTTPException(exc.status, exc.message) from None
+            data = article.text.encode("utf-8", errors="replace")
+            if len(data) > settings.max_file_bytes:
+                raise HTTPException(413, f"The article is larger than the {settings.max_file_mb} MB limit.")
+            name = clean_display_name(article.name, default="Article")
+            await ensure_space(len(data))
+            doc_id, doc_dir = store.create()
+            src = doc_dir / "original.txt"
+            src.write_bytes(data)
+            info = await convert_and_register(request, doc_id, doc_dir, src, ".txt", name, len(data), article.warnings)
+            return info
+
     @app.get("/api/documents/{doc_id}/pdf")
     async def get_document_pdf(doc_id: str) -> FileResponse:
         pdf = store.pdf_path(doc_id)
@@ -492,6 +547,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def resolve(body: ResolveBody, request: Request) -> dict:
         limit_rate(request, "resolve")
         return {"proteins": await resolver.resolve(body.taxid, body.ids)}
+
+    @app.post("/api/network/send")
+    async def send_network(body: NetworkBody, request: Request) -> dict:
+        """Store a co-occurrence network in NORMA or Arena3Dweb; returns the link that opens it."""
+        limit_rate(request, "network")
+        base = settings.norma_url if body.tool == "norma" else settings.arena3d_url
+        try:
+            return await viz.send(
+                body.tool, base, body.name, [n.model_dump() for n in body.nodes], [e.model_dump() for e in body.edges]
+            )
+        except viz.VizError as exc:
+            raise HTTPException(exc.status, exc.message) from None
 
     @app.post("/api/flame")
     async def flame(body: FlameBody, request: Request) -> dict:

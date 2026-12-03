@@ -36,6 +36,7 @@ const SAMPLE_REFS: Record<CategoryKey, EntityRef> = {
   mpheno: { type: -30, id: 'MP:0000001' },
   nbo: { type: -31, id: 'NBO:0000001' },
   mammalian_phenotype: { type: -36, id: 'MP:0000001' },
+  custom: { type: -1000, id: 'my term' },
 }
 
 /** "OLS (DOID)" rather than a bare "OLS", so readers see which ontology is used. */

@@ -1,6 +1,6 @@
 import { useRef, type KeyboardEvent } from 'react'
 
-export type MainView = 'document' | 'entities' | 'statistics'
+export type MainView = 'document' | 'entities' | 'statistics' | 'network'
 
 export const VIEW_TAB_ID = (view: MainView) => `view-tab-${view}`
 export const VIEW_PANEL_ID = (view: MainView) => `view-panel-${view}`
@@ -9,6 +9,7 @@ const VIEWS: { view: MainView; label: string }[] = [
   { view: 'document', label: 'Document' },
   { view: 'entities', label: 'Entities' },
   { view: 'statistics', label: 'Statistics' },
+  { view: 'network', label: 'Co-occurrence analysis' },
 ]
 
 interface ViewTabsProps {
@@ -22,7 +23,7 @@ interface ViewTabsProps {
 
 /** "Document | Entities | Statistics" tabs: the entity table and the charts live in tabs parallel to the document viewer. */
 export default function ViewTabs({ view, onChange, entityCount, annotating }: ViewTabsProps) {
-  const refs = useRef<Record<MainView, HTMLButtonElement | null>>({ document: null, entities: null, statistics: null })
+  const refs = useRef<Record<MainView, HTMLButtonElement | null>>({ document: null, entities: null, statistics: null, network: null })
 
   // Arrow keys / Home / End move between the tabs (WAI-ARIA tabs pattern, automatic activation).
   const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {

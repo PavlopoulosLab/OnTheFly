@@ -11,6 +11,7 @@ import type { CategoryKey, DocumentSection, EntityRef, LoadedDocument, ProteinIn
 import { parseRefKey, refKey } from '../types'
 import type { ParamItem } from '../params/runParams'
 import type { Mention } from './grouping'
+import { geneFile, geneRows, type GeneFormat } from './geneExport'
 import { groupEntities } from './grouping'
 import type { EntityRow, SortKey, SortState } from './rows'
 import {
@@ -181,16 +182,23 @@ export default function EntityTable({
 
   const scopeName = showDocs ? 'all documents' : scopeDoc ? targetName(scopeDoc.info, sheet) : 'document'
 
-  const downloadCsv = () => {
-    const csv = rowsToCsv(visible, { includeDocuments: showDocs, proteinInfo, shown })
-    const url = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }))
+  const saveFile = (name: string, type: string, data: string) => {
+    const url = URL.createObjectURL(new Blob([data], { type }))
     const a = document.createElement('a')
     a.href = url
-    a.download = csvFileName(scopeName, activeTab)
+    a.download = name
     document.body.appendChild(a)
     a.click()
     a.remove()
     setTimeout(() => URL.revokeObjectURL(url), 0)
+  }
+  const downloadCsv = () =>
+    saveFile(csvFileName(scopeName, activeTab), 'text/csv;charset=utf-8', '\ufeff' + rowsToCsv(visible, { includeDocuments: showDocs, proteinInfo, shown }))
+  const genes = useMemo(() => geneRows(rows, selected, proteinInfo), [rows, selected, proteinInfo])
+  const downloadGenes = (format: GeneFormat) => {
+    const base = csvFileName(scopeName, 'all').replace(/_all\.csv$/, '')
+    const f = geneFile(genes.rows, format, base)
+    saveFile(f.name, `${f.type};charset=utf-8`, f.data)
   }
 
   // --- tab bar keyboard navigation (WAI-ARIA tabs, automatic activation) ------
@@ -319,6 +327,26 @@ export default function EntityTable({
           >
             Download CSV
           </button>
+          <details className="et-genes">
+            <summary title="Gene lists for other tools: the selected genes, or all unambiguous genes when none is selected">
+              Download genes
+            </summary>
+            <div className="et-genes-menu" role="menu">
+              <p className="et-muted">
+                {genes.rows.length.toLocaleString()} {genes.onlySelected ? 'selected' : 'unambiguous'}{' '}
+                {genes.rows.length === 1 ? 'gene' : 'genes'} of {showDocs ? 'all documents' : 'this document'}
+              </p>
+              <button type="button" role="menuitem" disabled={genes.rows.length === 0} onClick={() => downloadGenes('symbols')}>
+                Gene symbols <span className="et-muted">(.txt, one per line)</span>
+              </button>
+              <button type="button" role="menuitem" disabled={genes.rows.length === 0} onClick={() => downloadGenes('ensembl')}>
+                Ensembl protein ids <span className="et-muted">(.txt, as tagged)</span>
+              </button>
+              <button type="button" role="menuitem" disabled={genes.rows.length === 0} onClick={() => downloadGenes('table')}>
+                Table <span className="et-muted">(.tsv: symbol, Ensembl id, description, mentions, documents)</span>
+              </button>
+            </div>
+          </details>
         </div>
 
         <p className="et-status" aria-live="polite">

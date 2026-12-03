@@ -1,7 +1,8 @@
 // Interactive UpSet plot: one row per document/sheet (its gene count as a bar on the left), one column per
 // combination of documents (the number of genes in it as a bar on top, its members as joined dots).
 // Clicking a column (or Enter/Space on it) selects it; selected columns become lists to send to Flame.
-import { useState, type KeyboardEvent } from 'react'
+import { useRef, useState, type KeyboardEvent } from 'react'
+import { ExportButton } from '../export/ExportDialog'
 import { fmt, Tooltip, usePalette, type TooltipState } from '../stats/charts'
 import '../stats/stats.css'
 
@@ -26,6 +27,8 @@ interface UpsetPlotProps {
   columns: UpsetColumn[]
   selected: ReadonlySet<string>
   onToggle: (key: string) => void
+  /** File name base for the image export. */
+  fileBase?: string
 }
 
 const COL = 24
@@ -40,7 +43,8 @@ function truncate(s: string, n: number) {
   return s.length > n ? `${s.slice(0, n - 1)}…` : s
 }
 
-export default function UpsetPlot({ rows, columns, selected, onToggle }: UpsetPlotProps) {
+export default function UpsetPlot({ rows, columns, selected, onToggle, fileBase = 'onthefly_upset' }: UpsetPlotProps) {
+  const svgRef = useRef<SVGSVGElement>(null)
   const P = usePalette()
   const [hover, setHover] = useState<string | null>(null)
   const [tip, setTip] = useState<TooltipState | null>(null)
@@ -64,7 +68,11 @@ export default function UpsetPlot({ rows, columns, selected, onToggle }: UpsetPl
 
   return (
     <div className="upset-scroll">
+      <div className="upset-tools">
+        <ExportButton getSvg={() => svgRef.current} fileBase={fileBase} title="UpSet plot of the documents' gene sets" />
+      </div>
       <svg
+        ref={svgRef}
         className="upset"
         width={width}
         height={height}

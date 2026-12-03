@@ -14,6 +14,8 @@ import {
 export interface AnnotationSettings {
   taxid: number
   categories: CategoryKey[]
+  /** termsSignature of the custom term list (only matters when the "custom" category is on). */
+  customTerms?: string
 }
 
 export function sameCategories(a: readonly CategoryKey[], b: readonly CategoryKey[]): boolean {
@@ -35,7 +37,8 @@ export function needsAnnotation(doc: LoadedDocument, settings: AnnotationSetting
   if (!doc.pageTexts) return false
   if (doc.status === 'annotating') return false
   if (doc.status !== 'annotated') return true
-  return doc.taxid !== organismOf(doc, settings) || !sameCategories(doc.categories ?? [], settings.categories)
+  if (doc.taxid !== organismOf(doc, settings) || !sameCategories(doc.categories ?? [], settings.categories)) return true
+  return settings.categories.includes('custom') && (doc.customTerms ?? '') !== (settings.customTerms ?? '')
 }
 
 /** Annotation used when a document has no text at all (nothing to send to the tagger). */
@@ -158,3 +161,6 @@ export function filterOrganisms(organisms: Organism[], query: string): Organism[
 
 /** Model organisms listed first in the organism picker. */
 export const POPULAR_TAXIDS = [9606, 10090, 10116, 7227, 6239, 7955, 559292, 3702, 511145]
+
+/** Server document id of a tab: copies made to compare runs have ids "<server id>~<n>". */
+export const serverIdOf = (docId: string) => docId.split('~')[0]

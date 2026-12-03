@@ -1,0 +1,70 @@
+/* Export image dialog */
+.ex-dialog {
+  width: min(520px, calc(100vw - 32px));
+}
+.ex-row {
+  display: grid;
+  grid-template-columns: 100px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+}
+.ex-label {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.ex-formats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ex-formats label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.ex-formats label.is-on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+  font-weight: 600;
+}
+.ex-formats input {
+  margin: 0;
+}
+.ex-dpi {
+  display: flex;
+  gap: 8px;
+}
+.ex-dpi select,
+.ex-dpi input {
+  font: inherit;
+  padding: 4px 6px;
+}
+.ex-dpi input {
+  width: 90px;
+}
+.ex-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.88rem;
+}
+.ex-size {
+  margin: 12px 0 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  font-size: 0.85rem;
+  color: var(--text-2);
+}
+@media (max-width: 480px) {
+  .ex-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

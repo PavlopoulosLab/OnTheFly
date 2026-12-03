@@ -25,6 +25,7 @@ describe('tabs', () => {
       'Tissues',
       'Diseases & phenotypes',
       'Environments',
+      'Custom terms',
     ])
     expect(tabCategories('all').size).toBe(CATEGORIES.length)
     expect([...tabCategories('Gene Ontology')]).toEqual(['go_bp', 'go_cc', 'go_mf'])

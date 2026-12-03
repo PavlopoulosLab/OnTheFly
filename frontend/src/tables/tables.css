@@ -397,3 +397,57 @@ th[aria-sort='descending'] .et-sort-icon {
 .et-id-link:hover code {
   text-decoration-color: currentColor;
 }
+
+/* "Download genes" menu */
+.et-genes {
+  position: relative;
+}
+.et-genes > summary {
+  padding: 0.3125rem 0.625rem;
+  border: 1px solid var(--border-strong, #b8c0cc);
+  border-radius: 6px;
+  background: var(--surface, #fff);
+  font-size: 0.85rem;
+  cursor: pointer;
+  list-style: none;
+  white-space: nowrap;
+}
+.et-genes > summary::after {
+  content: ' ▾';
+  color: var(--muted, #5f6b7a);
+}
+.et-genes-menu {
+  position: absolute;
+  z-index: 30;
+  right: 0;
+  top: calc(100% + 4px);
+  display: grid;
+  min-width: 300px;
+  padding: 6px;
+  border: 1px solid var(--border, #d9dde3);
+  border-radius: 8px;
+  background: var(--surface, #fff);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+}
+.et-genes-menu p {
+  margin: 2px 6px 6px;
+  font-size: 0.78rem;
+}
+.et-genes-menu button {
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text, #1c2430);
+  font: inherit;
+  font-size: 0.85rem;
+  text-align: left;
+  cursor: pointer;
+}
+.et-genes-menu button:hover:not(:disabled) {
+  background: var(--hover, rgba(31, 111, 235, 0.07));
+}
+.et-genes-menu button:disabled {
+  color: var(--muted, #5f6b7a);
+  cursor: default;
+}

@@ -155,6 +155,11 @@ class Settings:
     # Public address of Flame when it differs from flame_url (e.g. flame_url is an internal address);
     # workspace links Flame returns must point to one of these two hosts.
     flame_public_url: str | None = None
+    # Europe PMC REST service, for articles by PubMed ID, PMC ID or DOI.
+    europepmc_url: str = "https://www.ebi.ac.uk/europepmc/webservices/rest"
+    # Network viewers of the Pavlopoulos Lab, for co-occurrence networks.
+    norma_url: str = "https://normaviz.org"
+    arena3d_url: str = "https://www.arena3d.org"
     # Interactive API documentation at /api/docs (loads Swagger UI from a CDN).
     api_docs: bool = False
     # Per-client request limits (main.RATE_LIMITS, main.CLIENT_CONVERSIONS).
@@ -199,6 +204,9 @@ class Settings:
             string_url=os.environ.get("STRING_URL", "https://string-db.org").rstrip("/"),
             flame_url=os.environ.get("FLAME_URL", "https://flame-enrich.org").rstrip("/"),
             flame_public_url=public or None,
+            europepmc_url=os.environ.get("EUROPEPMC_URL", "https://www.ebi.ac.uk/europepmc/webservices/rest").rstrip("/"),
+            norma_url=os.environ.get("NORMA_URL", "https://normaviz.org").rstrip("/"),
+            arena3d_url=os.environ.get("ARENA3D_URL", "https://www.arena3d.org").rstrip("/"),
             api_docs=_env_bool("ONTHEFLY_API_DOCS", False),
             rate_limits=_env_bool("ONTHEFLY_RATE_LIMITS", True),
             converters=Converters.detect(),

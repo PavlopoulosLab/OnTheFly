@@ -31,6 +31,16 @@ OnTheFly 3.0 is a rewrite that keeps the text-mining part of OnTheFly 2.0.
 - Flame lists page: choose "Selected genes" or "All recognised genes" (the default when nothing is selected), so documents can be ticked and sent without selecting genes first; ticking a document without genes to send shows a message explaining why.
 - Flame lists page: an interactive UpSet plot compares the documents' gene sets (genes in exactly / at least these documents); clicking columns adds them as tickable lists ("Intersections to send"), sent like the documents, as separate lists or one merged, non-redundant list.
 - OCR warnings: documents read by OCR (images, scanned pages) always show a warning above the document, a note in the Entities and Statistics views, a line in every hover card and an OCR tag on the Flame lists page, since their text comes from image recognition.
+- Co-occurrence analysis tab: co-occurrence networks at sentence, paragraph or document/abstract level for a sheet, a document or all documents, filtered by entity type, with force-directed, grouped-by-type, circle and concentric layouts, count or Dice link strength, force-directed edge bundling, zoom/pan/drag, a link panel with figures and the evidence sentences grouped by document, and SVG/CSV downloads.
+- Co-occurrence networks open in NORMA (entity types as annotation groups) or Arena3Dweb (entity types as layers) through their APIs (POST /api/network/send; settings NORMA_URL, ARENA3D_URL), with the tools' logos.
+- Publication-ready figures: an Export… dialog on every chart, heatmap, word cloud, network and UpSet plot, always asking for the format (PNG, JPEG, TIFF, SVG) and the resolution (150–1200 dpi or custom), with the resolution written into PNG/JPEG/TIFF files and an optional transparent background.
+- From the literature: articles by PubMed ID, PMC ID, DOI or link, fetched from Europe PMC (full text when open access, else title and abstract); new endpoint POST /api/documents/literature and setting EUROPEPMC_URL.
+- Sessions: Save session / Open session… keep and restore documents (PDFs), annotations, organisms, settings and selection in one .onthefly.json file, without annotating again.
+- Report: a self-contained HTML report (parameters, summary, entity types, top terms, all entities with database links, gene list) that prints to PDF.
+- Download genes (Entities tab): gene symbols, Ensembl protein ids or a TSV table, for the selected or all unambiguous genes.
+- Custom terms: the user's own term list, matched in the browser as a "Custom term" category with its own tab, highlights and statistics.
+- Compare runs: "Compare…" opens a copy of a document annotated with another organism (sharing the server's PDF).
+- Help: "Use OnTheFly from scripts" with Python, R and curl examples of the REST API.
 - The sidebar and entity panel scroll on their own, so the page no longer ends abruptly below the document list.
 - The R/Shiny code of OnTheFly 2.0 (server.R, ui.R, global.R, functions*.R, help.R, about.R, install scripts, www/) was removed from the repository; it remains in the git history and in the Docker image pavlopouloslab/onthefly.
 

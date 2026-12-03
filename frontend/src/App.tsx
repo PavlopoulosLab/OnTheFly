@@ -3,8 +3,9 @@
 // scope and focus requests.
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { annotateInBatches, pageBatches } from './annotateBatches'
+import { addCustomMatches, parseTerms, termsSignature } from './customTerms'
 import * as api from './api'
-import { DEFAULT_CATEGORIES, DEFAULT_TAXID } from './categories'
+import { DEFAULT_CATEGORIES, DEFAULT_TAXID, taggerCategories } from './categories'
 import AnnotationOptions from './components/AnnotationOptions'
 import DocumentList, { type PendingUpload } from './components/DocumentList'
 import DocumentTabs, { panelId, tabId } from './components/DocumentTabs'
@@ -15,6 +16,10 @@ import Footer from './components/Footer'
 import FullscreenButton, { fullscreenElement } from './components/FullscreenButton'
 import Header, { DEFAULT_FLAME_URL } from './components/Header'
 import Legend from './components/Legend'
+import LiteratureInput from './components/LiteratureInput'
+import SessionControls from './components/SessionControls'
+import { buildReportHtml, reportFileName } from './report'
+import { base64ToBytes, buildSession, parseSession, sessionFileName } from './session'
 import { OcrBanner } from './components/OcrNotice'
 import SidebarResizer, { useSidebarLayout } from './components/SidebarResizer'
 import PasteText from './components/PasteText'
@@ -39,6 +44,7 @@ import {
   presentRefKeys,
   proteinIdsByTaxid,
   pruneSelection,
+  serverIdOf,
   toggleKeys,
   type AnnotationSettings,
 } from './components/docState'
@@ -65,6 +71,7 @@ import type {
 } from './types'
 import RunParameters from './params/RunParameters'
 import { documentViewParams, runReport } from './params/runParams'
+import NetworkView from './stats/NetworkView'
 import Statistics from './stats/Statistics'
 import PdfViewer from './viewer/PdfViewer'
 
@@ -145,11 +152,30 @@ export default function App() {
   const [focus, setFocus] = useState<FocusRequest | null>(null)
 
   // Latest values for asynchronous callbacks (uploads, annotation) without re-creating them.
-  const settingsRef = useRef<AnnotationSettings>({ taxid, categories })
+  // The user's own terms (one per line), remembered in this browser.
+  const [customTermsText, setCustomTermsText] = useState(() => {
+    try {
+      return localStorage.getItem('otf.customTerms') ?? ''
+    } catch {
+      return ''
+    }
+  })
+  const customTerms = useMemo(() => parseTerms(customTermsText), [customTermsText])
+  const customSignature = termsSignature(customTerms)
+  useEffect(() => {
+    try {
+      localStorage.setItem('otf.customTerms', customTermsText)
+    } catch {
+      /* storage unavailable: the list is simply not remembered */
+    }
+  }, [customTermsText])
+  const customTermsRef = useRef(customTerms)
+  customTermsRef.current = customTerms
+  const settingsRef = useRef<AnnotationSettings>({ taxid, categories, customTerms: customSignature })
   const docsRef = useRef(docs)
   const uploadsRef = useRef(uploads)
   useEffect(() => {
-    settingsRef.current = { taxid, categories }
+    settingsRef.current = { taxid, categories, customTerms: customSignature }
   }, [taxid, categories])
   useEffect(() => {
     docsRef.current = docs
@@ -202,7 +228,15 @@ export default function App() {
       const doc = docsRef.current.find((d) => d.info.id === docId)
       const settings = { taxid: doc ? organismOf(doc, current) : current.taxid, categories: current.categories }
       annotationControllers.current.get(docId)?.abort()
-      const done = { taxid: settings.taxid, categories: settings.categories, error: undefined }
+      const useCustom = settings.categories.includes('custom')
+      const terms = useCustom ? customTermsRef.current : []
+      const done = {
+        taxid: settings.taxid,
+        categories: settings.categories,
+        customTerms: useCustom ? termsSignature(terms) : undefined,
+        error: undefined,
+      }
+      const tagged = taggerCategories(settings.categories)
 
       if (!hasText(pages)) {
         annotationControllers.current.delete(docId)
@@ -216,19 +250,19 @@ export default function App() {
       updateDoc(docId, { status: 'annotating', error: undefined })
       const started = new Date()
       try {
-        const annotation = await annotateInBatches(
-          api.annotate,
-          { taxid: settings.taxid, categories: settings.categories, pages },
-          ctrl.signal,
-        )
+        const tagger =
+          tagged.length > 0
+            ? await annotateInBatches(api.annotate, { taxid: settings.taxid, categories: tagged, pages }, ctrl.signal)
+            : emptyAnnotation(pages.length)
         if (ctrl.signal.aborted) return
-        if (annotation.pages.length !== pages.length) {
+        if (tagger.pages.length !== pages.length) {
           throw new Error('The annotation service returned an unexpected number of pages.')
         }
+        const annotation = terms.length ? addCustomMatches(tagger, pages, terms) : tagger
         const run: AnnotationRun = {
           at: started.toISOString(),
           ms: Date.now() - started.getTime(),
-          requests: pageBatches(pages).length,
+          requests: tagged.length > 0 ? pageBatches(pages).length : 0,
           pages: pages.length,
           characters: pages.reduce((n, p) => n + p.length, 0),
         }
@@ -257,7 +291,7 @@ export default function App() {
   )
 
   const annotatePending = () => {
-    const settings = { taxid, categories }
+    const settings = { taxid, categories, customTerms: customSignature }
     for (const doc of docs) {
       // A document whose PDF could not be shown is retried from the document list instead.
       if (viewerFailed.current.has(doc.info.id)) continue
@@ -412,6 +446,149 @@ export default function App() {
     return true
   }
 
+  /** An article from Europe PMC (asks the organism first, like every new document). */
+  const addLiterature = async (id: string): Promise<boolean> => {
+    if (!config) throw new Error('The server is not reachable yet.')
+    if (occupied() >= config.maxFiles) {
+      throw new Error(`At most ${config.maxFiles} documents can be loaded at a time. Remove a document to make room.`)
+    }
+    const choice = await askOrganism([{ key: 'article', name: id }], 'add', settingsRef.current.taxid)
+    if (!choice) return false
+    setTaxid(choice.article)
+    const info = await api.fetchLiterature(id)
+    addDocument(info, true, choice.article)
+    return true
+  }
+
+  // ---- sessions: save everything to one file, and open it again later ----------------------------------
+  const [sessionStatus, setSessionStatus] = useState<{ text: string; kind: 'info' | 'error' } | null>(null)
+  const [sessionBusy, setSessionBusy] = useState(false)
+
+  const saveSession = async () => {
+    const current = docsRef.current.filter((d) => d.status !== 'uploading')
+    if (current.length === 0) return
+    setSessionBusy(true)
+    setSessionStatus({ text: 'Preparing the session file…', kind: 'info' })
+    try {
+      const { text, missingPdfs } = await buildSession(
+        current,
+        { taxid: settingsRef.current.taxid, categories: settingsRef.current.categories },
+        selected,
+        proteinInfo,
+        config?.version ?? '',
+        async (d) => {
+          const res = await fetch(api.apiPath(d.info.pdfUrl))
+          return res.ok ? res.blob() : null
+        },
+        (done, total) => setSessionStatus({ text: `Preparing the session file… ${done}/${total} documents`, kind: 'info' }),
+      )
+      const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
+      const a = document.createElement('a')
+      a.href = url
+      a.download = sessionFileName()
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 0)
+      const mb = (text.length / (1024 * 1024)).toFixed(1)
+      setSessionStatus(
+        missingPdfs.length
+          ? {
+              kind: 'error',
+              text: `Saved (${mb} MB), but the PDF of ${missingPdfs.join(', ')} could not be downloaded (it may have expired); that document will not reopen.`,
+            }
+          : { kind: 'info', text: `Session saved (${current.length} ${current.length === 1 ? 'document' : 'documents'}, ${mb} MB).` },
+      )
+    } catch {
+      setSessionStatus({ kind: 'error', text: 'The session could not be saved. Please try again.' })
+    } finally {
+      setSessionBusy(false)
+    }
+  }
+
+  const downloadReport = () => {
+    const html = buildReportHtml(docsRef.current, organisms, config, proteinInfo, selected)
+    const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = reportFileName()
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 0)
+    setSessionStatus({ kind: 'info', text: 'Report downloaded: open it in a browser, or print it to PDF.' })
+  }
+
+  const openSession = async (file: File) => {
+    if (!config) return
+    setSessionBusy(true)
+    setSessionStatus({ text: `Opening ${file.name}…`, kind: 'info' })
+    try {
+      const session = parseSession(await file.text())
+      const room = config.maxFiles - occupied()
+      const withPdf = session.documents.filter((d) => d.pdf)
+      const skipped = session.documents.length - withPdf.length
+      if (withPdf.length === 0) throw new Error('The session contains no documents that can be opened.')
+      if (withPdf.length > room) {
+        throw new Error(
+          `The session has ${withPdf.length} documents but there is room for ${room} (at most ${config.maxFiles}). Remove some documents first.`,
+        )
+      }
+      // An empty workspace takes the session's settings, so its documents count as annotated.
+      if (docsRef.current.length === 0) {
+        setTaxid(session.settings.taxid)
+        setCategories(session.settings.categories)
+        settingsRef.current = { taxid: session.settings.taxid, categories: session.settings.categories }
+      }
+      setProteinInfo((prev) => ({ ...session.proteinInfo, ...prev }))
+      let opened = 0
+      const failed: string[] = []
+      for (const saved of withPdf) {
+        setSessionStatus({ text: `Opening ${file.name}… ${opened + failed.length + 1}/${withPdf.length}: ${saved.name}`, kind: 'info' })
+        try {
+          const stem = saved.name.replace(/\.[^.]+$/, '') || 'document'
+          const pdf = new File([base64ToBytes(saved.pdf!)], `${stem}.pdf`, { type: 'application/pdf' })
+          const uploaded = await api.uploadDocument(pdf)
+          const info: DocumentInfo = {
+            ...uploaded,
+            name: saved.name,
+            sourceFormat: saved.sourceFormat,
+            warnings: saved.warnings,
+            ...(saved.sections?.length ? { sections: saved.sections } : {}),
+          }
+          const annotated = !!(saved.annotation && saved.pageTexts)
+          const doc: LoadedDocument = {
+            info,
+            status: annotated ? 'annotated' : 'ready',
+            organism: saved.organism,
+            ...(annotated
+              ? { pageTexts: saved.pageTexts, annotation: saved.annotation, taxid: saved.taxid, categories: saved.categories, run: saved.run }
+              : {}),
+          }
+          docsRef.current = [...docsRef.current, doc]
+          setDocs((prev) => [...prev, doc])
+          setActiveDocId((cur) => cur ?? info.id)
+          opened++
+        } catch (e) {
+          failed.push(`${saved.name} (${errorMessage(e)})`)
+        }
+      }
+      setSelected((prev) => new Set([...prev, ...session.selected]))
+      const notes = [
+        skipped ? `${skipped} without a saved PDF were skipped` : '',
+        failed.length ? `could not open ${failed.join('; ')}` : '',
+      ].filter(Boolean)
+      setSessionStatus({
+        kind: failed.length ? 'error' : 'info',
+        text: `Opened ${opened} ${opened === 1 ? 'document' : 'documents'} from the session of ${new Date(session.savedAt).toLocaleString()}${notes.length ? `; ${notes.join('; ')}` : ''}.`,
+      })
+    } catch (e) {
+      setSessionStatus({ kind: 'error', text: e instanceof Error ? e.message : 'The session could not be opened.' })
+    } finally {
+      setSessionBusy(false)
+    }
+  }
+
   /**
    * Opens bundled examples as new documents (converted on the server, like uploads, each in its own tab).
    * Unknown or unavailable examples and those beyond the document limit are refused; returns them.
@@ -493,6 +670,39 @@ export default function App() {
     // startExamples is recreated on every render and reads the latest state; it is deliberately not a dependency.
   }, [config, examples, examplesError, linkedTick])
 
+  /**
+   * Compare runs: a copy of a document (same PDF on the server, a new tab) annotated with another organism.
+   * Copies have ids "<server id>~<n>"; the server document is deleted only with its last tab.
+   */
+  const duplicateDocument = async (docId: string) => {
+    if (!config) return
+    const doc = docsRef.current.find((d) => d.info.id === docId)
+    if (!doc?.pageTexts) return
+    if (occupied() >= config.maxFiles) {
+      setSessionStatus({ kind: 'error', text: `At most ${config.maxFiles} documents can be loaded at a time.` })
+      return
+    }
+    if (fullscreenElement()) await document.exitFullscreen?.().catch(() => undefined)
+    const current = organismOf(doc, settingsRef.current)
+    const choice = await askOrganism([{ key: docId, name: `${doc.info.name} (copy)` }], 'add', current)
+    if (!choice) return
+    const organism = choice[docId]
+    const serverId = serverIdOf(doc.info.id)
+    const copies = docsRef.current.filter((d) => serverIdOf(d.info.id) === serverId).length
+    const stem = doc.info.name.replace(/ \[[^\]]*\]$/, '')
+    const label = organismName(organisms, organism).replace(/ \(.*\)$/, '')
+    const copy: LoadedDocument = {
+      info: { ...doc.info, id: `${serverId}~${copies + 1}`, name: `${stem} [${label}]` },
+      status: 'ready',
+      organism,
+      pageTexts: doc.pageTexts,
+    }
+    docsRef.current = [...docsRef.current, copy]
+    setDocs((prev) => [...prev, copy])
+    setActiveDocId(copy.info.id)
+    void runAnnotation(copy.info.id, doc.pageTexts)
+  }
+
   const removeDocument = (docId: string) => {
     annotationControllers.current.get(docId)?.abort()
     annotationControllers.current.delete(docId)
@@ -503,8 +713,10 @@ export default function App() {
     setActiveDocId((cur) => (cur !== docId ? cur : (rest[Math.min(index, rest.length - 1)]?.info.id ?? null)))
     setFocus((f) => (f?.docId === docId ? null : f))
     viewerFailed.current.delete(docId)
-    // Not fatal: the server deletes stored documents after the retention period anyway.
-    api.deleteDocument(docId).catch(() => undefined)
+    // Not fatal: the server deletes stored documents after the retention period anyway. A document shared with
+    // copies (compare runs) is kept until its last tab is closed.
+    const serverId = serverIdOf(docId)
+    if (!docsRef.current.some((d) => serverIdOf(d.info.id) === serverId)) api.deleteDocument(serverId).catch(() => undefined)
   }
 
   // Drop selected entities that no longer occur in any document (removed or re-annotated).
@@ -553,7 +765,7 @@ export default function App() {
   // --- derived values ---------------------------------------------------------
   const activeDoc = docs.find((d) => d.info.id === activeDocId)
   const activeSection = activeDoc ? activeSectionOf(activeDoc.info, activeSections[activeDoc.info.id]) : null
-  const settings = { taxid, categories }
+  const settings = { taxid, categories, customTerms: customSignature }
   const pendingCount = docs.filter((d) => needsAnnotation(d, settings)).length
   const staleCount = docs.filter((d) => d.status === 'annotated' && needsAnnotation(d, settings)).length
   const legendCategories = useMemo(
@@ -622,6 +834,7 @@ export default function App() {
                 loadingExamples={loadingExamples}
               />
               <PasteText config={config} count={occupiedCount} onAdd={addText} />
+              <LiteratureInput config={config} count={occupiedCount} onFetch={addLiterature} />
             </section>
 
             <section className="panel-section" aria-labelledby="docs-heading">
@@ -633,6 +846,15 @@ export default function App() {
                   </span>
                 )}
               </h2>
+              <SessionControls
+                canSave={docs.some((d) => d.status !== 'uploading')}
+                busy={sessionBusy}
+                onSave={() => void saveSession()}
+                onOpen={(f) => void openSession(f)}
+                onReport={downloadReport}
+                canReport={docs.some((d) => d.annotation)}
+                status={sessionStatus}
+              />
               <DocumentList
                 docs={docs}
                 uploads={uploads}
@@ -643,6 +865,7 @@ export default function App() {
                 onCancelUpload={cancelUpload}
                 organismLabel={(d) => organismName(organisms, organismOf(d, settings))}
                 onChangeOrganism={(id) => void changeOrganism(id)}
+                onDuplicate={(id) => void duplicateDocument(id)}
               />
             </section>
 
@@ -657,6 +880,9 @@ export default function App() {
                 onTaxid={setTaxid}
                 categories={categories}
                 onCategories={setCategories}
+                customTermsText={customTermsText}
+                onCustomTermsText={setCustomTermsText}
+                customTermCount={customTerms.length}
                 pendingCount={pendingCount}
                 staleCount={staleCount}
                 onAnnotate={annotatePending}
@@ -804,6 +1030,28 @@ export default function App() {
                         onSelect={onSelect}
                         organisms={organisms}
                         config={config}
+                      />
+                    )}
+                  </div>
+                  <div
+                    id={VIEW_PANEL_ID('network')}
+                    role="tabpanel"
+                    aria-labelledby={VIEW_TAB_ID('network')}
+                    className={`view-pane view-pane-entities${mainView === 'network' ? '' : ' is-hidden'}`}
+                    aria-hidden={mainView !== 'network'}
+                  >
+                    {/* Rendered only while shown: the network measures its width and runs a layout. */}
+                    {mainView === 'network' && (
+                      <NetworkView
+                        onFocusMention={focusMention}
+                        docs={docs}
+                        activeDocId={activeDocId}
+                        activeSection={activeSection}
+                        scope={scope}
+                        onScope={setScope}
+                        proteinInfo={proteinInfo}
+                        selected={selected}
+                        onSelect={onSelect}
                       />
                     )}
                   </div>

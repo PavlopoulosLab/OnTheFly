@@ -131,6 +131,8 @@ All JSON; errors are `{"detail": "<human readable message>"}` with a 4xx/5xx sta
 | `GET /api/examples/{file}` | – | the example file itself (download) |
 | `POST /api/examples/{file}/load` | – | `DocumentInfo` (201): opens the example as a document, same as uploading it; 404 unknown file, 503 converter not installed, 507 storage full |
 | `POST /api/documents/text` | `{"name"?: str, "text": str}` | `DocumentInfo` (201); 413 too long, 507 storage full |
+| `POST /api/network/send` | `{tool: "norma" \| "arena3d", name, nodes[{name, group, color, mentions}], edges[{source, target, weight}]}` (≤ 2,000 terms, 10,000 links) | `{tool, url}`; the server builds the viewer's payload (`viz.py`), posts it, and accepts only a link to the configured host |
+| `POST /api/documents/literature` | `{"id": str}` (PubMed ID, PMC ID, DOI or article link) | `DocumentInfo` (201): Europe PMC full text (JATS → text: title, abstract, sections, captions; no references) when open access, else title and abstract with a warning; 404 not found, 422 bad id, 502/504 Europe PMC errors (`literature.py`) |
 | `GET /api/documents/{id}/pdf` | – | `application/pdf` |
 | `DELETE /api/documents/{id}` | – | 204 |
 | `POST /api/annotate` | `AnnotateRequest` | `AnnotateResponse`; 502 if the tagger fails |
@@ -163,6 +165,9 @@ directory, with a timeout (`ONTHEFLY_CONVERT_TIMEOUT_S`, default 180).
 | `TAGGER_URL` | `https://tagger.jensenlab.org` |
 | `STRING_URL` | `https://string-db.org` |
 | `FLAME_URL` | `https://flame-enrich.org` |
+| `NORMA_URL` | `https://normaviz.org` (`POST /api/external`; groups = entity types; links last 24 h) |
+| `ARENA3D_URL` | `https://www.arena3d.org` (`POST /api/open`; layers = entity types; links last 1 h) |
+| `EUROPEPMC_URL` | `https://www.ebi.ac.uk/europepmc/webservices/rest` (articles by PubMed ID, PMC ID or DOI; responses ≤ 30 MB, 45 s timeout) |
 | `FLAME_PUBLIC_URL` | – (public Flame address when `FLAME_URL` is internal; workspace links must point to one of the two) |
 | `SOFFICE_BIN`, `GS_BIN` | `soffice`, `gs` |
 

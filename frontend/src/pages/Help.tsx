@@ -4,6 +4,7 @@ import { exampleHref } from '../components/examples'
 import { asset, DEFAULT_FLAME_URL } from '../components/Header'
 import { hrefOf, scrollToId } from '../components/route'
 import type { AppConfig, ExampleFile, Organism } from '../types'
+import ApiScripts from './ApiScripts'
 import ExamplesSection from './ExamplesSection'
 import FileTypesSection from './FileTypesSection'
 import FlameSection from './FlameSection'
@@ -33,8 +34,11 @@ const SECTIONS = [
   { id: 'help-tables', title: 'Entity tables: tabs, duplicates and ambiguous matches' },
   { id: 'help-stats', title: 'Statistics: frequencies, bar charts and word cloud' },
   { id: 'help-similarity', title: 'How similar are the documents? (similarity heatmaps)' },
+  { id: 'help-network', title: 'Co-occurrence analysis (networks)' },
   { id: 'help-selection', title: 'Selecting genes and other entities' },
   { id: 'help-send', title: 'Sending genes to Flame (one or many documents)' },
+  { id: 'help-sessions', title: 'Sessions, reports and gene lists' },
+  { id: 'help-api', title: 'Use OnTheFly from scripts (REST API)' },
   { id: 'help-privacy', title: 'Privacy and fair use' },
   { id: 'help-cite', title: 'How to cite' },
 ]
@@ -185,6 +189,10 @@ export default function Help({ config, organisms, examples }: HelpProps) {
             similar the documents are, for the term categories you choose.
           </li>
           <li>
+            <strong>Explore co-occurrences</strong> in the <em>Co-occurrence analysis</em> tab: which terms occur together in the same
+            sentence, paragraph or document/abstract, with several layouts and the sentences behind every link.
+          </li>
+          <li>
             <strong>Send genes to Flame 3.0</strong>: in a document's <em>Entities</em> tab, <em>Send to Flame</em> sends
             the genes of that document or sheet (the selected ones, or all recognised genes if none is selected). To
             combine several documents, open <a href={hrefOf('flame')}>Flame lists</a> in the header, tick the documents
@@ -215,6 +223,20 @@ export default function Help({ config, organisms, examples }: HelpProps) {
 
       <Section id="help-documents" title="Documents, tabs and sheets">
         <ul>
+          <li>
+            <strong>From the literature.</strong> Under <em>From the literature</em> (left panel), enter a PubMed ID
+            (e.g. 28630039), a PMC ID (e.g. PMC5476803), a DOI or an article link and click <em>Fetch</em>. The server
+            fetches the article from <ExtLink href="https://europepmc.org">Europe PMC</ExtLink>: the full text (title,
+            abstract, sections, figure and table captions, without the references) when it is open access, otherwise the
+            title and abstract, with a note saying so. It opens like any other document.
+          </li>
+          <li>
+            <strong>Compare runs.</strong> <em>Compare…</em> next to a document's organism in the document list opens a
+            copy of it, in a new tab, annotated with another organism (for example the human and the mouse genes of the
+            same paper). The copy shares the converted PDF, so nothing is uploaded again. See the differences in the
+            Entities tab with <em>All documents</em>, in the similarity heatmaps, in the Co-occurrence analysis tab, or in the UpSet plot
+            of the Flame lists page.
+          </li>
           <li>
             <strong>Every document has its own tab</strong> above the viewer: each uploaded file, each piece of pasted
             text and each example. Click a tab (or use the arrow keys on a focused tab) to switch; the document list on
@@ -395,6 +417,54 @@ export default function Help({ config, organisms, examples }: HelpProps) {
         </ul>
       </Section>
 
+      <Section id="help-network" title="Co-occurrence analysis (networks)">
+        <p>
+          The <em>Co-occurrence analysis</em> tab (next to <em>Statistics</em>) draws the terms of the current sheet, document or all
+          documents as a network: two terms are linked when they occur together.
+        </p>
+        <ul>
+          <li>
+            <strong>Co-occurrence unit:</strong> <em>Sentence</em> (the same sentence; in tables the same row),{' '}
+            <em>Paragraph</em>, or <em>Document / abstract</em>: the same document or sheet, as in abstract-based text
+            mining. With <em>All documents</em> and abstracts fetched from PubMed, this links terms that are mentioned in
+            the same abstracts.
+          </li>
+          <li>
+            <strong>Entity types:</strong> tick the types to show (e.g. genes and diseases only, or <em>Genes only</em>);
+            the network is rebuilt from them.
+          </li>
+          <li>
+            <strong>Layouts:</strong> force-directed, grouped by entity type (each type in its own cluster), a circle
+            ordered by type, or concentric rings with the best-connected terms in the middle.
+          </li>
+          <li>
+            <strong>Options:</strong> the number of terms (the most mentioned), the minimum number of co-occurrences for
+            a link, the link strength (number of co-occurrences, or the Dice coefficient 2·both/(A+B), which corrects for
+            very frequent terms), node size (mentions or links) and labels.
+          </li>
+          <li>
+            <strong>Edge bundling</strong> (<em>light</em> or <em>strong</em>) draws similar links together as smooth
+            bundles (force-directed edge bundling, Holten &amp; van Wijk 2009), which makes dense networks readable. Links
+            of a term you drag are drawn straight until you drop it.
+          </li>
+          <li>
+            <strong>Open in NORMA or Arena3Dweb.</strong> The <em>NORMA</em> and <em>Arena3Dweb</em> buttons send the
+            network on screen (its terms, links and weights) to these network viewers of our lab, through their APIs, and
+            open it in a new tab. The entity types become NORMA annotation groups, drawn as hulls, and Arena3Dweb layers
+            of a 3D multilayer network. The links work for 24 hours (NORMA) and 1 hour (Arena3Dweb); in Arena3Dweb,
+            confirm the import with <em>Load</em>.
+          </li>
+          <li>
+            <strong>Explore:</strong> scroll to zoom, drag the background to pan, drag a term to move it. Hover a term to
+            highlight its neighbours; click it to list its strongest partners and select it; click a link (or a partner)
+            for its details: the two terms with their types, how often they occur together, the Dice coefficient, each
+            term's mentions and links, buttons to select both or show them in the document, and the evidence grouped by
+            document: each sentence with its page, trimmed to the context around the two highlighted terms. <em>SVG</em> and <em>CSV</em>{' '}
+            download the picture and the links.
+          </li>
+        </ul>
+      </Section>
+
       <Section id="help-selection" title="Selecting genes and other entities">
         <ul>
           <li>
@@ -470,6 +540,44 @@ export default function Help({ config, organisms, examples }: HelpProps) {
           but their genes cannot be sent.
         </p>
       </Section>
+
+      <Section id="help-sessions" title="Sessions, reports and gene lists">
+        <ul>
+          <li>
+            <strong>Publication-ready figures.</strong> Every chart, heatmap, word cloud, the co-occurrence network and
+            the UpSet plot has an <em>Export…</em> button. It always asks for the format — PNG, JPEG, TIFF or SVG
+            (vector) — and the resolution (150, 300, 600 or 1200 dpi, or your own), shows the resulting size in pixels,
+            inches and millimetres, and can use a transparent background (PNG, TIFF, SVG). The resolution is written into
+            the PNG, JPEG and TIFF files, so layout programs and journals read the right print size. TIFF files are
+            uncompressed (large at high resolution). The network is exported as it is on screen (zoom, layout, bundles).
+          </li>
+          <li>
+            <strong>Save session</strong> (Documents section) saves everything in one file (<code>.onthefly.json</code>):
+            the documents' PDFs, page texts and annotations, each document's organism, the annotation settings, the
+            selection and the gene names. <strong>Open session…</strong> reopens it later, also after the server has
+            deleted the documents: the PDFs are uploaded again and the saved annotations are reused, so nothing is
+            annotated again. The file holds your documents, so keep it as private as they are.
+          </li>
+          <li>
+            <strong>Report</strong> downloads a self-contained HTML report: the parameters used, a summary per document,
+            the entity types, the most frequent terms, all entities with links to their databases and the gene list. It
+            opens offline in any browser and prints to PDF (e.g. as supplementary material).
+          </li>
+          <li>
+            <strong>Download genes</strong> (Entities tab) saves the selected genes, or all unambiguous genes when none
+            is selected, as gene symbols, as Ensembl protein ids (one per line, for other enrichment tools) or as a
+            table (symbol, Ensembl id, description, mentions, documents).
+          </li>
+          <li>
+            <strong>Custom terms</strong> (Annotation options): your own list of words or names, one per line (e.g. a
+            lab's gene panel). They are highlighted as <em>Custom term</em> (whole words, any letter case), get their own
+            tab in the tables, and count in the statistics and networks. Tick <em>Custom term</em> among the entity types,
+            and click <em>Re-annotate</em> after changing the list. Matches never overlap the tagger's own matches.
+          </li>
+        </ul>
+      </Section>
+
+      <ApiScripts />
 
       <Section id="help-privacy" title="Privacy and fair use">
         <ul>

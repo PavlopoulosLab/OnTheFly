@@ -27,6 +27,8 @@ interface DocumentListProps {
   organismLabel: (doc: LoadedDocument) => string
   /** Choose another organism for one document and annotate it again. */
   onChangeOrganism: (docId: string) => void
+  /** Copies a document to annotate it with another organism (compare runs). */
+  onDuplicate?: (docId: string) => void
 }
 
 export function statusText(doc: LoadedDocument): string {
@@ -66,6 +68,7 @@ export default function DocumentList({
   onCancelUpload,
   organismLabel,
   onChangeOrganism,
+  onDuplicate,
 }: DocumentListProps) {
   if (docs.length === 0 && uploads.length === 0) {
     return <p className="empty-note">No documents yet. Upload a file or paste some text.</p>
@@ -118,6 +121,17 @@ export default function DocumentList({
               >
                 Change
               </button>
+              {onDuplicate && doc.pageTexts && (
+                <button
+                  type="button"
+                  className="btn btn-link"
+                  onClick={() => onDuplicate(doc.info.id)}
+                  title="Open a copy of this document annotated with another organism, to compare the results side by side"
+                  aria-label={`Copy ${doc.info.name} to annotate it with another organism`}
+                >
+                  Compare…
+                </button>
+              )}
             </div>
             {doc.status === 'error' &&
               (doc.pageTexts ? (

@@ -8,7 +8,15 @@ export interface CategoryDef {
   /** Highlight colour (same palette as OnTheFly 2.0). */
   color: string
   /** Legend group shown to users. */
-  group: 'Genes/proteins' | 'Chemicals' | 'Organisms' | 'Gene Ontology' | 'Tissues' | 'Diseases & phenotypes' | 'Environments'
+  group:
+    | 'Genes/proteins'
+    | 'Chemicals'
+    | 'Organisms'
+    | 'Gene Ontology'
+    | 'Tissues'
+    | 'Diseases & phenotypes'
+    | 'Environments'
+    | 'Custom terms'
 }
 
 export const CATEGORIES: CategoryDef[] = [
@@ -26,7 +34,12 @@ export const CATEGORIES: CategoryDef[] = [
   { key: 'mpheno', code: -30, label: 'MPheno phenotype', color: '#80B1D3', group: 'Diseases & phenotypes' },
   { key: 'nbo', code: -31, label: 'NBO behaviour', color: '#80B1D3', group: 'Diseases & phenotypes' },
   { key: 'mammalian_phenotype', code: -36, label: 'Mammalian phenotype', color: '#80B1D3', group: 'Diseases & phenotypes' },
+  // The user's own terms (customTerms.ts), matched in the browser; not sent to the tagger.
+  { key: 'custom', code: -1000, label: 'Custom term', color: '#CDB4F5', group: 'Custom terms' },
 ]
+
+/** Categories the JensenLab tagger handles (everything but the custom terms). */
+export const taggerCategories = (keys: readonly CategoryKey[]) => keys.filter((k) => k !== 'custom')
 
 export const CATEGORY_BY_KEY: Record<CategoryKey, CategoryDef> = Object.fromEntries(
   CATEGORIES.map((c) => [c.key, c]),

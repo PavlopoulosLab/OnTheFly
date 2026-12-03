@@ -1,6 +1,8 @@
 // Chart building blocks for the Statistics tab: plain SVG, no chart library.
 // Marks follow the app's data-viz rules: one hue for ranked bars, bars ≤ 24px with a 4px rounded data end and a
 // square baseline, values at the bar tip in text ink, a hover tooltip on every mark, and a table view per chart.
+import { ExportButton } from '../export/ExportDialog'
+import { svgOfContainer } from '../export/imageExport'
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTheme, type Theme } from '../theme'
 import { layoutCloud, type CloudWord, type PlacedWord } from './wordcloud'
@@ -143,13 +145,6 @@ export function ChartCard({
   const [asTable, setAsTable] = useState(false)
   const body = useRef<HTMLDivElement>(null)
   const headingId = useId()
-  const downloadSvg = () => {
-    const svg = body.current?.querySelector('svg')
-    if (!svg) return
-    const clone = svg.cloneNode(true) as SVGSVGElement
-    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
-    download(`${fileBase}.svg`, 'image/svg+xml', new XMLSerializer().serializeToString(clone))
-  }
   return (
     <section className="st-card" aria-labelledby={headingId}>
       <header className="st-card-head">
@@ -162,9 +157,7 @@ export function ChartCard({
           <button type="button" className="st-btn" aria-pressed={asTable} onClick={() => setAsTable((v) => !v)}>
             {asTable ? 'Chart' : 'Table'}
           </button>
-          <button type="button" className="st-btn" onClick={downloadSvg} disabled={asTable} title="Download the chart as SVG">
-            SVG
-          </button>
+          <ExportButton getSvg={() => svgOfContainer(body.current)} fileBase={fileBase} title={title} disabled={asTable} />
           <button
             type="button"
             className="st-btn"

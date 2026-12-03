@@ -68,6 +68,26 @@ document, or of many documents together, to [Flame 3.0](https://flame-enrich.org
   (matches, distinct entities, ambiguous matches, warnings); the tagger and OnTheFly version; and the view's own
   settings (scope, category tab, search, sorting, chart and similarity options). *Copy as text* copies it, e.g. for a
   methods section. The box is closed at first (one line); *Show* opens it and *Hide* closes it, remembered per view.
+- **Co-occurrence analysis** (its own tab): terms linked when they occur in the same sentence, paragraph or
+  document/abstract, for a sheet, a document or all documents; filter by entity type; force-directed, grouped-by-type,
+  circle and concentric layouts; force-directed edge bundling (light/strong); link strength as a count or Dice
+  coefficient; zoom, pan and drag; click a link for its figures and the evidence sentences, grouped by document with
+  both terms highlighted; CSV download. **Open in NORMA or Arena3Dweb**: one click sends the network to these viewers'
+  APIs (entity types become NORMA annotation groups and Arena3Dweb layers) and opens it in a new tab.
+- **Publication-ready figures**: every chart, heatmap, word cloud, network and UpSet plot exports to PNG, JPEG, TIFF
+  or SVG; the export always asks for the resolution (150–1200 dpi or custom) and writes it into the file.
+- **From the literature**: fetch an article by PubMed ID, PMC ID, DOI or link from Europe PMC (the full text when it
+  is open access, otherwise title and abstract) and annotate it like any document.
+- **Sessions, reports and gene lists**: *Save session* keeps the documents, annotations, organisms, settings and
+  selection in one file and *Open session…* restores them later (without annotating again); *Report* downloads a
+  self-contained HTML report (parameters, summary, top terms, all entities with links, gene list) that prints to
+  PDF; *Download genes* saves gene symbols, Ensembl protein ids or a table for other tools.
+- **Custom terms**: your own list of words or names (e.g. a gene panel), highlighted and counted in their own
+  *Custom term* category alongside the tagger's entities.
+- **Compare runs**: *Compare…* opens a copy of a document annotated with another organism, to compare the two side
+  by side (tables, heatmaps, network, UpSet plot).
+- **Scripts**: the Help page has ready-to-run Python, R and curl examples for the REST API (batch annotation of a
+  folder of PDFs, gene names, sending lists to Flame).
 - **Light and dark mode**: light by default, with a header switch for Light / Dark / System (remembered per browser); every panel, table,
   popup, chart and heatmap has colours chosen for each theme, the dark theme shows a light-lettered logo, and
   document pages stay white like paper.
@@ -261,9 +281,9 @@ docker run -d --name onthefly -p 8080:8080 -v onthefly-data:/data \
 - `docker-compose.yml` caps the container at 6 GB of memory and 4 CPUs (`ONTHEFLY_MEM_LIMIT`, `ONTHEFLY_CPUS`);
   raise them on a larger machine. Optionally pin the base images in the `Dockerfile` by digest.
 - **Converters should not have outbound network access.** LibreOffice, Ghostscript and the OCR never
-  need the network, but they run in the same container as the server, which must reach the JensenLab tagger, STRING
-  and Flame. Restrict the container's outbound traffic (host firewall or egress proxy) to those three hosts
-  (`TAGGER_URL`, `STRING_URL`, `FLAME_URL`).
+  need the network, but they run in the same container as the server, which must reach the JensenLab tagger, STRING,
+  Flame, Europe PMC, NORMA and Arena3Dweb. Restrict the container's outbound traffic (host firewall or egress proxy)
+  to those hosts (`TAGGER_URL`, `STRING_URL`, `FLAME_URL`, `EUROPEPMC_URL`, `NORMA_URL`, `ARENA3D_URL`).
 - Size `ONTHEFLY_MAX_STORAGE_MB` to the disk available for the `onthefly-data` volume.
 
 ## Local development
@@ -374,6 +394,9 @@ Environment variables of the server:
 | `TAGGER_URL` | `https://tagger.jensenlab.org` | JensenLab tagger |
 | `STRING_URL` | `https://string-db.org` | STRING (gene/protein names) |
 | `FLAME_URL` | `https://flame-enrich.org` | Flame 3.0 |
+| `NORMA_URL` | `https://normaviz.org` | NORMA network viewer (co-occurrence networks with entity types as groups) |
+| `ARENA3D_URL` | `https://www.arena3d.org` | Arena3Dweb multilayer network viewer (entity types as layers) |
+| `EUROPEPMC_URL` | `https://www.ebi.ac.uk/europepmc/webservices/rest` | Europe PMC REST service, for articles by PubMed ID, PMC ID or DOI |
 | `FLAME_PUBLIC_URL` | – | public address of Flame, when `FLAME_URL` is an internal address; workspace links returned by Flame must point to one of the two |
 | `SOFFICE_BIN`, `GS_BIN` | `soffice`, `gs` | converter programs |
 | `ONTHEFLY_WORKER_MEMORY_MB` | `2048` | address-space limit (Linux) of the worker process that parses PDFs and spreadsheets |
@@ -431,7 +454,8 @@ The web app uses a small JSON API, which can also be called directly. Errors are
 `{"detail": "<message>"}` with a 4xx/5xx status (429 with `Retry-After` when a [per-client
 limit](#security-and-resource-limits) is reached). Scripts (curl, Python) are not affected by the cross-site
 checks, which apply to browsers only. The request and response shapes are defined in
-[`frontend/src/types.ts`](frontend/src/types.ts).
+[`frontend/src/types.ts`](frontend/src/types.ts). The app's Help page (*Use OnTheFly from scripts*) has complete Python, R and curl examples that annotate a folder of
+PDFs and send one gene list per paper to Flame.
 
 | Method & path | Purpose |
 |---|---|
@@ -439,6 +463,8 @@ checks, which apply to browsers only. The request and response shapes are define
 | `GET /api/organisms` | organisms that can be tagged (and whether Flame supports them) |
 | `POST /api/documents` | upload a file (multipart field `file`); returns the document's id, PDF link and, for spreadsheets, its sheets (`sections`) |
 | `POST /api/documents/text` | create a document from text: `{"name": "...", "text": "..."}` (`Content-Type: application/json`) |
+| `POST /api/network/send` | send a network to NORMA or Arena3Dweb: `{"tool": "norma" \| "arena3d", "name", "nodes": [{"name", "group", "color", "mentions"}], "edges": [{"source", "target", "weight"}]}`; returns the viewer's link |
+| `POST /api/documents/literature` | create a document from an article in Europe PMC: `{"id": "PMC5476803"}` (PubMed ID, PMC ID, DOI or link); full text if open access, else title and abstract |
 | `GET /api/documents/{id}/pdf` | the converted PDF |
 | `DELETE /api/documents/{id}` | delete a document |
 | `GET /api/examples` | the bundled example files, with label, group, size and whether this server can open them |

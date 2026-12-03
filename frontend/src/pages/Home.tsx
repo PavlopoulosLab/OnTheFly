@@ -232,8 +232,9 @@ export default function Home({ config, organisms, examples }: HomeProps) {
           <Feature icon="table" title="Tables that think">
             Synonyms merged into one row, ambiguous matches flagged, sortable like Flame, one tab per entity type.
           </Feature>
-          <Feature icon="chart" title="Statistics at a glance">
-            Term frequencies, word clouds and heatmaps of how similar your documents are, ready to download.
+          <Feature icon="chart" title="Statistics and networks">
+            Term frequencies, word clouds, document-similarity heatmaps and co-occurrence networks with the sentences
+            behind every link.
           </Feature>
           <Feature icon="scan" title="Scans and pictures too">
             Built-in OCR reads scanned PDFs and pathway diagrams, so gene labels in images become searchable.

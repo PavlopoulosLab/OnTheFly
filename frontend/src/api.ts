@@ -76,6 +76,9 @@ export const createTextDocument = (text: string, name?: string) =>
 
 export const getExamples = () => request<ExampleFile[]>('/api/examples')
 
+/** An article from Europe PMC by PubMed ID, PMC ID or DOI (full text if open access, else title and abstract). */
+export const fetchLiterature = (id: string) => request<DocumentInfo>('/api/documents/literature', json({ id }))
+
 /** Open a bundled example as a new document (converted on the server, no upload needed). */
 export const loadExample = (file: string) =>
   request<DocumentInfo>(`/api/examples/${encodeURIComponent(file)}/load`, { method: 'POST' })
@@ -90,3 +93,11 @@ export const resolveProteins = (taxid: number, ids: string[]) =>
   request<ResolveResponse>('/api/resolve', json({ taxid, ids }))
 
 export const sendToFlame = (req: FlameRequest) => request<FlameResponse>('/api/flame', json(req))
+
+/** Stores a co-occurrence network in NORMA or Arena3Dweb (entity types as groups / layers); returns its link. */
+export const sendNetwork = (req: {
+  tool: 'norma' | 'arena3d'
+  name: string
+  nodes: { name: string; group: string; color: string; mentions: number }[]
+  edges: { source: string; target: string; weight: number }[]
+}) => request<{ tool: string; url: string }>('/api/network/send', json(req))

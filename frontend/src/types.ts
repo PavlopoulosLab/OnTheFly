@@ -17,6 +17,8 @@ export type CategoryKey =
   | 'mpheno'
   | 'nbo'
   | 'mammalian_phenotype'
+  /** The user's own terms (custom term list), matched in the browser. */
+  | 'custom'
 
 /** One candidate entity: tagger type code (organism taxid for proteins, negative for other categories) + identifier. */
 export interface EntityRef {
@@ -183,6 +185,8 @@ export interface LoadedDocument {
   /** Settings used for the current annotation. */
   taxid?: number
   categories?: CategoryKey[]
+  /** Custom terms the annotation used (termsSignature), when the "Custom term" category was on. */
+  customTerms?: string
   /** When and how the current annotation was made (shown in "Parameters used"). */
   run?: AnnotationRun
 }
