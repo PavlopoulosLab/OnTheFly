@@ -31,8 +31,11 @@ WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 
+# Shown as "Latest Update" on the About page (ISO 8601; the image has no git history to take it from), e.g.
+# docker build --build-arg LATEST_UPDATE="$(git log -1 --format=%cI)" . — when empty, the build time is used.
+ARG LATEST_UPDATE=
 COPY frontend/ ./
-RUN VITE_BASE_PATH="$BASE_PATH" npm run build
+RUN VITE_BASE_PATH="$BASE_PATH" ONTHEFLY_UPDATED="$LATEST_UPDATE" npm run build
 
 
 # ---------------------------------------------------------------------------

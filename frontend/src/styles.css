@@ -2820,3 +2820,10 @@ button.doc-name:hover {
 .lit-ready {
   margin: 0;
 }
+
+/* About: latest update */
+.about-updated {
+  margin: 6px 0 0;
+  color: var(--text-2);
+  font-size: 0.9rem;
+}

@@ -4,6 +4,26 @@ import { useTheme } from '../theme'
 import type { AppConfig } from '../types'
 import { ExtLink, OnTheFlyCitations } from './helpParts'
 
+/** "Latest Update:" with the date and time of the latest update (set when the app is built). */
+export function LatestUpdate() {
+  const iso = typeof __LATEST_UPDATE__ === 'string' ? __LATEST_UPDATE__ : ''
+  const date = new Date(iso)
+  if (!iso || Number.isNaN(date.getTime())) return null
+  const text = date.toLocaleString('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  })
+  return (
+    <p className="about-updated">
+      <strong>Latest Update:</strong> <time dateTime={iso}>{text}</time>
+    </p>
+  )
+}
+
 export default function About({ config }: { config: AppConfig | null }) {
   const flameUrl = config?.flameUrl || DEFAULT_FLAME_URL
   const theme = useTheme()
@@ -19,6 +39,7 @@ export default function About({ config }: { config: AppConfig | null }) {
             OnTheFly is a text-mining web application that recognises biological entities in documents, shows them in
             the original layout with links to databases, and hands the genes over to Flame 3.0 for enrichment analysis.
           </p>
+          <LatestUpdate />
         </div>
       </header>
 
