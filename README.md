@@ -17,8 +17,10 @@ document, or of many documents together, to [Flame 3.0](https://flame-enrich.org
   example cards and the hand-off to Flame 3.0; *Annotate* in the menu opens the workspace.
 - **Upload, paste or try an example**: PDF, Office documents, spreadsheets, flat text, images, PostScript and XML
   files, or pasted text (see [Supported formats and limits](#supported-formats-and-limits)). Thirteen
-  [example files](#example-files) open with one click, from the start screen (grouped by file type) or from the
-  *Examples* list on the left, which is open until the first document is loaded.
+  [example files](#example-files) open with one click. The *Add documents* view shows one card per way in (PDF
+  articles, Word and OpenOffice, spreadsheets and tables, images for OCR, any file, pasted text, the literature by
+  PubMed ID, PMC ID or DOI, a saved session, examples); files can also be dropped anywhere on it. The left panel
+  is grouped by theme: *Documents*, *Annotation settings* and *Save and export*.
 - **An organism per document**: when you add files, paste text or open an example, OnTheFly first asks for the
   organism whose genes/proteins should be recognised: one for all the new documents, or one for each. Documents
   of different organisms can be open side by side, and each document's organism can be changed later
@@ -109,7 +111,7 @@ document, or of many documents together, to [Flame 3.0](https://flame-enrich.org
   document pages stay white like paper.
 - **Flame 3.0, per document or for many documents**: the Entities tab of a document (or sheet) has a
   **Send to Flame** button for the genes of that tab only. Combining lists from several documents is a separate,
-  global page, **Flame lists** (in the header): tick any number of documents and worksheets and send them in
+  global page, **Gene Lists for Flame** (in the header): tick any number of documents and worksheets and send them in
   **one** request, as **one list per document/sheet** or as **one merged list**, into **one** Flame workspace.
 
 ## Functional enrichment with Flame 3.0
@@ -134,13 +136,13 @@ Open the document's (or worksheet's) **Entities** tab and click **Send to Flame*
 the document (`file` or `file › sheet`), for the document's organism: the genes you selected in this tab, or, if
 none is selected, all genes/proteins recognised there unambiguously. The Flame workspace opens in a new tab.
 
-### Many documents: the Flame lists page
+### Many documents: the Gene Lists for Flame page
 
-Combining lists from several files is a separate page, **Flame lists** in the header (`/#/flame`):
+Combining lists from several files is a separate page, **Gene Lists for Flame** in the header (`/#/flame`):
 
 1. Choose the genes to send: the genes/proteins you **selected** in the tables or hover cards, or **all recognised
    genes** of each document (used automatically when nothing is selected). Only genes/proteins are sent.
-2. On the Flame lists page every annotated document is listed, and for a workbook each of its worksheets, with
+2. On the Gene Lists for Flame page every annotated document is listed, and for a workbook each of its worksheets, with
    the number of genes it would send. Tick one, several or all of them; ticking one without genes shows why.
 3. Choose **one list per document/sheet** (named `file` or `file › sheet`, containing the chosen genes that occur
    there) or **one merged list** (all selected genes of the ticked documents, without duplicates).
@@ -188,7 +190,11 @@ OnTheFly 3.0 is a rewrite of OnTheFly 2.0 that keeps the text-mining part only.
 | PostScript | `.ps` `.eps` | Ghostscript (then built-in OCR if there is no text) |
 | Pasted text | – | built-in |
 
-Limits: **50 MB per file** and **30 documents** at a time (configurable). Uploaded files are deleted after 24 hours.
+Limits: **50 MB per file** (Word and other office documents **10 MB**, spreadsheets **5 MB**) and **30 documents**
+at a time (configurable). Converting a document stops after **2 minutes** and annotating it after **2 minutes**.
+Before uploading, the browser checks that each file's content matches its extension (renamed, damaged and
+password-protected files are refused with a message); the server checks again. Progress bars show the upload, the
+conversion and the annotation. Uploaded files are deleted after 24 hours.
 Very large inputs are cut or refused with a message; see [Security and resource limits](#security-and-resource-limits).
 
 ## Working with Excel and other file types
@@ -211,7 +217,7 @@ The Help page of the app has the full guide; in short:
 - **Images**: read with the built-in OCR, which reads the gene labels of pathway diagrams well (see
   [the OCR benchmark](docs/OCR_BENCHMARK.md)); scans of printed text work best at 300 dpi. Check the results:
   documents read by OCR always show a warning above the document, in the Entities and Statistics views, in every
-  hover card and on the Flame lists page (an *OCR* tag), because their text is image recognition and words (and so
+  hover card and on the Gene Lists for Flame page (an *OCR* tag), because their text is image recognition and words (and so
   matches) can be misread or missed.
 - **PostScript**: converted with Ghostscript.
 
@@ -404,7 +410,10 @@ Environment variables of the server:
 | `ONTHEFLY_STORAGE_DIR` | system temp dir + `/onthefly` (`/data` in Docker) | uploaded files and their PDFs |
 | `ONTHEFLY_RETENTION_HOURS` | `24` | documents are deleted after this many hours |
 | `ONTHEFLY_MAX_STORAGE_MB` | `10240` | storage quota: new documents are refused (HTTP 507) while the storage directory is full |
-| `ONTHEFLY_CONVERT_TIMEOUT_S` | `180` | time limit of one conversion (all its steps together, OCR included) |
+| `ONTHEFLY_CONVERT_TIMEOUT_S` | `120` | time limit of one conversion (all its steps together, OCR included) |
+| `ONTHEFLY_ANNOTATE_TIMEOUT_S` | `120` | time limit of annotating one document (the browser stops; the server stops tagging 15 s earlier and returns the pages done) |
+| `ONTHEFLY_MAX_OFFICE_MB` | `10` | largest Word/OpenOffice/RTF document (.doc, .docx, .odt, .rtf) |
+| `ONTHEFLY_MAX_SPREADSHEET_MB` | `5` | largest spreadsheet (.xls, .xlsx, .xlsm, .ods) |
 | `ONTHEFLY_MAX_PDF_MB` | `100` | largest converted PDF that is kept (conversion output can be larger than the input) |
 | `ONTHEFLY_STATIC_DIR` | `../frontend/dist` (`/app/frontend/dist` in Docker) | built web app, served if present |
 | `ONTHEFLY_EXAMPLES_DIR` | `../examples` (`/app/examples` in Docker) | bundled example files |

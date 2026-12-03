@@ -2145,3 +2145,318 @@ button.doc-name:hover {
   margin: 4px 0 0;
   font-size: 0.75rem;
 }
+
+/* Help: OnTheFly 1.0, 2.0 and 3.0 compared */
+.version-table th[scope='row'] {
+  width: 17%;
+  min-width: 120px;
+}
+.version-table td,
+.version-table thead th:not(:first-child) {
+  width: 27.6%;
+  min-width: 170px;
+}
+.version-table .is-current {
+  background: var(--ok-bg);
+}
+.version-table thead th.is-current {
+  color: var(--ok);
+}
+.version-table .is-none {
+  color: var(--muted);
+  text-align: center;
+}
+
+/* Determinate progress bars (components/Progress.tsx) */
+.progress.is-determinate::after {
+  display: none;
+}
+.progress-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 2px;
+  background: var(--accent);
+  transition: width 0.4s ease;
+}
+.progress-wrap {
+  display: grid;
+  gap: 2px;
+  min-width: 120px;
+}
+.progress-detail {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------------------------ "Add documents" cards (AddDocuments.tsx) */
+
+.add-documents {
+  --add-teal: #087f70;
+  --add-blue: #2f6fd1;
+  --add-amber: #b26a00;
+  --add-violet: #7b4fc9;
+  --add-rose: #c2334d;
+  --add-slate: #4f5d70;
+  display: grid;
+  gap: 14px;
+  padding: 18px 20px 24px;
+  overflow: auto;
+  border-radius: 10px;
+  transition: background 0.15s, outline-color 0.15s;
+  outline: 2px dashed transparent;
+  outline-offset: -6px;
+}
+.add-documents.is-dragging {
+  background: rgba(8, 127, 112, 0.06);
+  outline-color: var(--add-teal);
+}
+.add-hero {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+.add-hero h2 {
+  margin: 0 0 4px;
+  font-size: 1.3rem;
+}
+.add-hero p {
+  margin: 0;
+  color: var(--text-2);
+}
+.add-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 14px;
+  align-items: stretch;
+}
+.add-card {
+  --tone: var(--add-teal);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px 16px;
+  border: 1px solid var(--border);
+  border-top: 4px solid var(--tone);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(22, 50, 45, 0.06);
+  transition: box-shadow 0.15s, transform 0.15s;
+}
+.add-card:hover,
+.add-card:focus-within {
+  box-shadow: 0 8px 22px rgba(22, 50, 45, 0.12);
+  transform: translateY(-1px);
+}
+.add-card.is-wide {
+  grid-column: 1 / -1;
+}
+.add-card.tone-blue {
+  --tone: var(--add-blue);
+}
+.add-card.tone-amber {
+  --tone: var(--add-amber);
+}
+.add-card.tone-violet {
+  --tone: var(--add-violet);
+}
+.add-card.tone-rose {
+  --tone: var(--add-rose);
+}
+.add-card.tone-slate {
+  --tone: var(--add-slate);
+}
+.add-card-head {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.add-card-head h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+.add-card-badge {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 12%, transparent);
+}
+.add-card-icon {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.add-card-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 8px;
+  font-size: 0.88rem;
+}
+.add-card-body > p {
+  margin: 0;
+  color: var(--text-2);
+}
+.add-card-body > .btn,
+.add-card-body > button {
+  align-self: flex-start;
+  margin-top: auto;
+}
+.add-card-exts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.add-card-exts code {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: 0.75rem;
+}
+.add-card-limit {
+  font-size: 0.78rem;
+  color: var(--muted) !important;
+}
+.add-card .paste,
+.add-card .literature {
+  display: grid;
+  gap: 6px;
+}
+.add-card .paste .field-label,
+.add-card .literature .field-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+.lit-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.lit-badge {
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-weight: 700;
+  font-size: 0.78rem;
+  letter-spacing: 0.01em;
+  color: #fff;
+}
+.lit-pubmed {
+  background: #20558a;
+}
+.lit-pmc {
+  background: #326295;
+  background: linear-gradient(90deg, #20558a, #3d7ab8);
+}
+.lit-doi {
+  background: #c8a93a;
+  color: #1c2430;
+}
+.lit-via {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+.add-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  margin: 4px 0 0;
+  padding: 10px 14px 10px 30px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 0.85rem;
+}
+.add-steps .steps-flame {
+  display: list-item;
+}
+.add-steps .steps-flame img {
+  vertical-align: -4px;
+  margin-right: 4px;
+}
+
+/* Document tabs with the "+ Add documents" button */
+.doc-tabs-bar {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  min-width: 0;
+}
+.doc-tabs-bar > .doc-tabs {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.doc-tab-add {
+  flex: none;
+  margin-bottom: 2px;
+  padding: 4px 10px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+.doc-tab-add:hover,
+.doc-tab-add.is-active {
+  border-style: solid;
+  border-color: #087f70;
+  color: #087f70;
+}
+.btn-add-docs {
+  width: 100%;
+  margin-bottom: 8px;
+  border: 1px dashed var(--border-strong);
+  background: var(--surface);
+  color: var(--text-2);
+  font-weight: 600;
+}
+.btn-add-docs:hover,
+.btn-add-docs.is-active {
+  border-style: solid;
+  border-color: #087f70;
+  color: #087f70;
+}
+@media (max-width: 720px) {
+  .add-hero {
+    flex-direction: column;
+  }
+  .add-documents {
+    padding: 12px;
+  }
+}
+/* Examples card: the groups side by side */
+.add-card.is-wide .examples-panel {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 4px 18px;
+}
+.add-card.is-wide .examples-panel > .hint,
+.add-card.is-wide .examples-panel > .notice {
+  grid-column: 1 / -1;
+}
+.add-card.is-wide .examples-toggle {
+  max-width: 260px;
+}
+/* Stacked layout: the "Add documents" cards make the panel as tall as they need (no box scrolling inside). */
+@media (max-width: 999px) {
+  .viewer-panel:has(> .add-documents) {
+    height: auto;
+  }
+  .add-documents {
+    overflow: visible;
+  }
+}

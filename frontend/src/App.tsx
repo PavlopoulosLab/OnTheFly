@@ -11,18 +11,17 @@ import DocumentList, { type PendingUpload } from './components/DocumentList'
 import DocumentTabs, { panelId, tabId } from './components/DocumentTabs'
 import EntityPanel from './components/EntityPanel'
 import { checkExamples, parseExampleParam, stripExampleParam } from './components/examples'
-import { errorMessage, validateFiles, type RejectedFile } from './components/files'
+import { checkFileContents, errorMessage, validateFiles, type RejectedFile } from './components/files'
+import { fmtDuration } from './components/Progress'
 import Footer from './components/Footer'
 import FullscreenButton, { fullscreenElement } from './components/FullscreenButton'
 import Header, { DEFAULT_FLAME_URL } from './components/Header'
 import Legend from './components/Legend'
-import LiteratureInput from './components/LiteratureInput'
 import SessionControls from './components/SessionControls'
 import { buildReportHtml, reportFileName } from './report'
 import { base64ToBytes, buildSession, parseSession, sessionFileName } from './session'
 import { OcrBanner } from './components/OcrNotice'
 import SidebarResizer, { useSidebarLayout } from './components/SidebarResizer'
-import PasteText from './components/PasteText'
 import SheetTabs from './components/SheetTabs'
 import {
   activeSectionOf,
@@ -31,9 +30,8 @@ import {
   type ActiveSections,
   type EntityScope,
 } from './components/sheets'
-import UploadPanel from './components/UploadPanel'
 import ViewTabs, { VIEW_PANEL_ID, VIEW_TAB_ID, type MainView } from './components/ViewTabs'
-import WelcomePanel from './components/WelcomePanel'
+import AddDocuments from './components/AddDocuments'
 import {
   countsByCategory,
   emptyAnnotation,
@@ -135,6 +133,8 @@ export default function App() {
   const [docs, setDocs] = useState<LoadedDocument[]>([])
   const [uploads, setUploads] = useState<PendingUpload[]>([])
   const [activeDocId, setActiveDocId] = useState<string | null>(null)
+  /** The "Add documents" view is open while documents are loaded. */
+  const [addOpen, setAddOpen] = useState(false)
   /** Sheet shown per spreadsheet (index into info.sections; null or absent = all sheets). */
   const [activeSections, setActiveSections] = useState<ActiveSections>({})
   /** Bumped to mount a document's viewer again after its PDF could not be loaded. */
@@ -187,6 +187,8 @@ export default function App() {
   const annotationControllers = useRef(new Map<string, AbortController>())
   const uploadControllers = useRef(new Map<string, AbortController>())
   const uploadQueue = useRef<QueuedUpload[]>([])
+  const configRef = useRef(config)
+  configRef.current = config
   const runningUploads = useRef(0)
   const requestedProteins = useRef(new Set<string>())
   const sequence = useRef(0)
@@ -247,12 +249,25 @@ export default function App() {
 
       const ctrl = new AbortController()
       annotationControllers.current.set(docId, ctrl)
-      updateDoc(docId, { status: 'annotating', error: undefined })
       const started = new Date()
+      // A document is annotated for at most annotateTimeoutS (2 minutes by default); then it is stopped.
+      const limitS = configRef.current?.annotateTimeoutS ?? 120
+      let timedOut = false
+      const timer = window.setTimeout(() => {
+        timedOut = true
+        ctrl.abort()
+      }, limitS * 1000)
+      updateDoc(docId, {
+        status: 'annotating',
+        error: undefined,
+        annotateProgress: { done: 0, total: 1, startedAt: started.getTime(), limitS },
+      })
       try {
         const tagger =
           tagged.length > 0
-            ? await annotateInBatches(api.annotate, { taxid: settings.taxid, categories: tagged, pages }, ctrl.signal)
+            ? await annotateInBatches(api.annotate, { taxid: settings.taxid, categories: tagged, pages }, ctrl.signal, (done, total) => {
+                if (!ctrl.signal.aborted) updateDoc(docId, { annotateProgress: { done, total, startedAt: started.getTime(), limitS } })
+              })
             : emptyAnnotation(pages.length)
         if (ctrl.signal.aborted) return
         if (tagger.pages.length !== pages.length) {
@@ -266,11 +281,18 @@ export default function App() {
           pages: pages.length,
           characters: pages.reduce((n, p) => n + p.length, 0),
         }
-        updateDoc(docId, { ...done, status: 'annotated', annotation, run })
+        updateDoc(docId, { ...done, status: 'annotated', annotation, run, annotateProgress: undefined })
         resolveNewProteins(annotation)
       } catch (e) {
-        if (!ctrl.signal.aborted) updateDoc(docId, { status: 'error', error: errorMessage(e) })
+        if (timedOut) {
+          updateDoc(docId, {
+            status: 'error',
+            annotateProgress: undefined,
+            error: `Annotation was stopped after ${fmtDuration(limitS)}, the time limit per document. The document may be too long: try fewer entity types, or split it, and click Retry.`,
+          })
+        } else if (!ctrl.signal.aborted) updateDoc(docId, { status: 'error', error: errorMessage(e), annotateProgress: undefined })
       } finally {
+        window.clearTimeout(timer)
         if (annotationControllers.current.get(docId) === ctrl) annotationControllers.current.delete(docId)
       }
     },
@@ -356,6 +378,8 @@ export default function App() {
     docsRef.current = [...docsRef.current, doc]
     setDocs((prev) => (prev.some((d) => d.info.id === info.id) ? prev : [...prev, doc]))
     setActiveDocId((cur) => (makeActive || cur === null ? info.id : cur))
+    // A new document is shown: leave the "Add documents" view.
+    if (makeActive) setAddOpen(false)
   }, [])
 
   /** Documents loaded plus uploads still in progress (failed uploads do not count). */
@@ -371,8 +395,32 @@ export default function App() {
       const ctrl = new AbortController()
       uploadControllers.current.set(job.localId, ctrl)
       runningUploads.current++
-      setUpload(job.localId, { status: 'uploading' })
-      const created = job.file ? api.uploadDocument(job.file, ctrl.signal) : api.loadExample(job.example)
+      // The server converts for at most convertTimeoutS (2 minutes by default); the browser waits a little longer
+      // once the file is sent, then gives up, so a hanging request never blocks the list.
+      const limitS = configRef.current?.convertTimeoutS ?? 120
+      let timedOut = false
+      let timer: number | undefined
+      const startConverting = () => {
+        if (timer !== undefined) return
+        setUpload(job.localId, { sent: 1, convertingSince: Date.now(), convertLimitS: limitS })
+        timer = window.setTimeout(() => {
+          timedOut = true
+          ctrl.abort()
+        }, (limitS + 30) * 1000)
+      }
+      let lastPct = -1
+      setUpload(job.localId, { status: 'uploading', sent: job.file ? 0 : undefined })
+      if (!job.file) startConverting()
+      const created = job.file
+        ? api.uploadDocument(job.file, ctrl.signal, (f) => {
+            if (f >= 1) return startConverting()
+            const pct = Math.floor(f * 100)
+            if (pct !== lastPct) {
+              lastPct = pct
+              setUpload(job.localId, { sent: f })
+            }
+          })
+        : api.loadExample(job.example)
       created
         .then(
           (info) => {
@@ -385,10 +433,16 @@ export default function App() {
             addDocument(info, job.makeActive, job.organism)
           },
           (e) => {
-            if (!ctrl.signal.aborted) setUpload(job.localId, { status: 'error', error: errorMessage(e) })
+            if (timedOut) {
+              setUpload(job.localId, {
+                status: 'error',
+                error: `The server did not finish converting this file within ${fmtDuration(limitS)}, so it was stopped. Try a smaller file, or save it as PDF.`,
+              })
+            } else if (!ctrl.signal.aborted) setUpload(job.localId, { status: 'error', error: errorMessage(e) })
           },
         )
         .finally(() => {
+          window.clearTimeout(timer)
           runningUploads.current--
           uploadControllers.current.delete(job.localId)
           pumpUploads()
@@ -400,9 +454,13 @@ export default function App() {
    * Validates the files against the server limits, asks for their organism, then queues them. Returns the refused
    * files at once (the organism is asked afterwards; cancelling adds nothing).
    */
-  const startUploads = (files: File[]): RejectedFile[] => {
+  const startUploads = async (files: File[]): Promise<RejectedFile[]> => {
     if (!config) return files.map((f) => ({ name: f.name, reason: 'The server is not reachable yet.' }))
-    const { accepted, rejected } = validateFiles(files, config, occupied())
+    const checked = validateFiles(files, config, occupied())
+    // Before anything is uploaded: does each file's content match its format? (The server checks again.)
+    const contents = await checkFileContents(checked.accepted)
+    const accepted = contents.accepted
+    const rejected = [...checked.rejected, ...contents.rejected]
     if (accepted.length === 0) return rejected
     const keyed = accepted.map((file) => ({ file, key: `file-${++sequence.current}` }))
     void askOrganism(keyed.map(({ file, key }) => ({ key, name: file.name })), 'add', settingsRef.current.taxid).then((choice) => {
@@ -780,7 +838,13 @@ export default function App() {
   )
   const activeAnnotating = !!activeDoc && (activeDoc.status === 'annotating' || (activeDoc.status === 'ready' && !activeDoc.pageTexts))
   const flameUrl = config?.flameUrl || DEFAULT_FLAME_URL
+  const activateDoc = (docId: string) => {
+    setAddOpen(false)
+    setActiveDocId(docId)
+  }
   const occupiedCount = docs.length + uploads.filter((u) => u.status !== 'error').length
+  // The "Add documents" cards: always without documents, otherwise on request (+ Add documents).
+  const showAdd = docs.length === 0 || addOpen
   const loadingExamples = useMemo(
     () => new Set(uploads.flatMap((u) => (u.example && u.status !== 'error' ? [u.example] : []))),
     [uploads],
@@ -819,24 +883,6 @@ export default function App() {
           style={sidebarLayout.width !== null ? ({ '--sidebar-w': `${sidebarLayout.width}px` } as CSSProperties) : undefined}
         >
           <aside className="sidebar" id="otf-sidebar" aria-label="Documents and annotation options" ref={sidebarRef}>
-            <section className="panel-section" aria-labelledby="add-heading">
-              <h2 id="add-heading" className="section-title">
-                Add documents
-              </h2>
-              <UploadPanel
-                config={config}
-                count={occupiedCount}
-                onFiles={startUploads}
-                examples={examples}
-                examplesError={examplesError}
-                onRetryExamples={loadExamples}
-                onExample={openExample}
-                loadingExamples={loadingExamples}
-              />
-              <PasteText config={config} count={occupiedCount} onAdd={addText} />
-              <LiteratureInput config={config} count={occupiedCount} onFetch={addLiterature} />
-            </section>
-
             <section className="panel-section" aria-labelledby="docs-heading">
               <h2 id="docs-heading" className="section-title">
                 Documents{' '}
@@ -846,20 +892,19 @@ export default function App() {
                   </span>
                 )}
               </h2>
-              <SessionControls
-                canSave={docs.some((d) => d.status !== 'uploading')}
-                busy={sessionBusy}
-                onSave={() => void saveSession()}
-                onOpen={(f) => void openSession(f)}
-                onReport={downloadReport}
-                canReport={docs.some((d) => d.annotation)}
-                status={sessionStatus}
-              />
+              <button
+                type="button"
+                className={`btn btn-add-docs${showAdd ? ' is-active' : ''}`}
+                onClick={() => setAddOpen(true)}
+                aria-pressed={showAdd}
+              >
+                <span aria-hidden="true">+</span> Add documents
+              </button>
               <DocumentList
                 docs={docs}
                 uploads={uploads}
-                activeDocId={activeDocId}
-                onActivate={setActiveDocId}
+                activeDocId={showAdd ? null : activeDocId}
+                onActivate={activateDoc}
                 onRemove={removeDocument}
                 onRetry={retryDoc}
                 onCancelUpload={cancelUpload}
@@ -871,7 +916,7 @@ export default function App() {
 
             <section className="panel-section" aria-labelledby="options-heading">
               <h2 id="options-heading" className="section-title">
-                Annotation options
+                Annotation settings
               </h2>
               <AnnotationOptions
                 organisms={organisms}
@@ -888,6 +933,21 @@ export default function App() {
                 onAnnotate={annotatePending}
               />
             </section>
+
+            <section className="panel-section" aria-labelledby="save-heading">
+              <h2 id="save-heading" className="section-title">
+                Save and export
+              </h2>
+              <SessionControls
+                canSave={docs.some((d) => d.status !== 'uploading')}
+                busy={sessionBusy}
+                onSave={() => void saveSession()}
+                onOpen={(f) => void openSession(f)}
+                onReport={downloadReport}
+                canReport={docs.some((d) => d.annotation)}
+                status={sessionStatus}
+              />
+            </section>
           </aside>
           <SidebarResizer
             workspace={workspaceRef}
@@ -900,17 +960,30 @@ export default function App() {
           />
 
           <section className="viewer-panel" aria-label="Document and entities" ref={viewerPanelRef}>
-            {docs.length === 0 ? (
-              <WelcomePanel
-                config={config}
-                busy={uploads.some((u) => u.status !== 'error')}
-                examples={examples}
-                onExample={openExample}
-                loadingExamples={loadingExamples}
-              />
+            {showAdd ? (
+              <>
+                {docs.length > 0 && (
+                  <DocumentTabs docs={docs} activeDocId={activeDocId} onActivate={activateDoc} addOpen onAdd={() => setAddOpen(true)} />
+                )}
+                <AddDocuments
+                  config={config}
+                  count={occupiedCount}
+                  onFiles={startUploads}
+                  onAddText={addText}
+                  onFetchLiterature={addLiterature}
+                  onOpenSession={(f) => void openSession(f)}
+                  examples={examples}
+                  examplesError={examplesError}
+                  onRetryExamples={loadExamples}
+                  onExample={openExample}
+                  loadingExamples={loadingExamples}
+                  busy={uploads.some((u) => u.status !== 'error')}
+                  onClose={docs.length > 0 ? () => setAddOpen(false) : undefined}
+                />
+              </>
             ) : (
               <>
-                <DocumentTabs docs={docs} activeDocId={activeDocId} onActivate={setActiveDocId} />
+                <DocumentTabs docs={docs} activeDocId={activeDocId} onActivate={activateDoc} onAdd={() => setAddOpen(true)} />
                 {activeDoc && (
                   <SheetTabs
                     info={activeDoc.info}

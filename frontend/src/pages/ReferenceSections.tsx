@@ -14,10 +14,26 @@ export function FormatsSection({ config }: { config: AppConfig | null }) {
   return (
     <Section id="help-formats" title="Supported formats and limits">
       <p>
-        You can load up to <strong>{maxFiles} documents</strong> at a time, each up to <strong>{maxMB} MB</strong>.
-        Files are checked in your browser before they are uploaded. Every file is converted to PDF on the server, so it
-        keeps its original look (fonts, columns, tables, figures); the text of that PDF is what gets annotated.
+        You can load up to <strong>{maxFiles} documents</strong> at a time, each up to <strong>{maxMB} MB</strong>;
+        Word and other office documents up to <strong>{config?.maxOfficeMB ?? 10} MB</strong> and spreadsheets up to{' '}
+        <strong>{config?.maxSpreadsheetMB ?? 5} MB</strong> (they grow a lot when converted; save large ones as PDF or
+        CSV). Every file is converted to PDF on the server, so it keeps its original look (fonts, columns, tables,
+        figures); the text of that PDF is what gets annotated.
       </p>
+      <ul>
+        <li>
+          <strong>Format check.</strong> Before anything is uploaded, your browser checks that each file's content
+          matches its extension (a renamed, damaged or password-protected file, or a web page saved as .xls, is refused
+          with a message saying what it looks like); the server checks again before converting it.
+        </li>
+        <li>
+          <strong>Time limits.</strong> Converting a document stops after{' '}
+          {Math.round((config?.convertTimeoutS ?? 120) / 60)} minutes and annotating it after{' '}
+          {Math.round((config?.annotateTimeoutS ?? 120) / 60)} minutes, so a file that hangs never blocks the others;
+          the document then shows a message and a Retry button. Progress bars show the upload, the conversion time and
+          the annotation (part by part for long documents).
+        </li>
+      </ul>
       <div className="table-wrap">
         <table className="doc-table">
           <caption>File formats</caption>

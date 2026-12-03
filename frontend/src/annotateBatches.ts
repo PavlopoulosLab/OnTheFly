@@ -50,11 +50,14 @@ export async function annotateInBatches(
   annotate: (req: AnnotateRequest, signal?: AbortSignal) => Promise<AnnotateResponse>,
   req: AnnotateRequest,
   signal?: AbortSignal,
+  onProgress?: (done: number, total: number) => void,
 ): Promise<AnnotateResponse> {
   const batches = pageBatches(req.pages)
+  onProgress?.(0, Math.max(1, batches.length))
   if (batches.length <= 1) return annotate(req, signal)
   const parts: AnnotateResponse[] = []
   for (const batch of batches) {
+    if (parts.length > 0) onProgress?.(parts.length, batches.length)
     const part = await annotate({ ...req, pages: batch.pages, pageOffset: batch.offset }, signal)
     if (part.pages.length !== batch.pages.length) {
       throw new Error('The annotation service returned an unexpected number of pages.')

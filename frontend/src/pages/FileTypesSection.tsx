@@ -137,7 +137,7 @@ export default function FileTypesSection({ config }: { config: AppConfig | null 
           Scans of printed text work best at 300 dpi; handwriting, tiny text and text over pictures are read poorly.
           OCR can make mistakes: check the highlights, and prefer the original PDF or Word file when you have it. Such
           documents always carry a warning (above the document, in the Entities and Statistics views, in every hover
-          card and as an <em>OCR</em> tag on the Flame lists page), because their text is image recognition, not text
+          card and as an <em>OCR</em> tag on the Gene Lists for Flame page), because their text is image recognition, not text
           in the file.
         </li>
       </ul>

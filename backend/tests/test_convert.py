@@ -426,3 +426,30 @@ def test_converted_pdf_size_cap(tmp_path):
     with pytest.raises(ConversionError) as err:
         convert(src, ".txt", tmp_path, NO_CONVERTERS, 30, max_pdf_bytes=1000)
     assert err.value.status == 422 and "too large" in err.value.message
+
+
+def test_password_protected_office_file_is_explained(tmp_path):
+    path = tmp_path / "secret.docx"
+    path.write_bytes(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 600)
+    with pytest.raises(ConversionError) as err:
+        check_content(path, ".docx")
+    assert err.value.status == 415 and "password" in err.value.message
+
+
+def test_zip_that_is_not_an_office_document_is_refused(tmp_path):
+    import zipfile
+
+    path = tmp_path / "notes.xlsx"
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("readme.txt", "hello")
+    with pytest.raises(ConversionError) as err:
+        check_content(path, ".xlsx")
+    assert err.value.status == 422 and "xl/workbook.xml" in err.value.message
+
+
+def test_mismatch_message_says_what_the_file_looks_like(tmp_path):
+    path = tmp_path / "paper.pdf"
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 40)
+    with pytest.raises(ConversionError) as err:
+        check_content(path, ".pdf")
+    assert "a PNG image" in err.value.message

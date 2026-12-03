@@ -13,6 +13,7 @@ import type { ParamItem } from '../params/runParams'
 import type { Mention } from './grouping'
 import { annotationFile, flattenDocument, type AnnotationFormat } from './annotationExport'
 import { mapGenes } from '../api'
+import { ProgressBar } from '../components/Progress'
 import { geneFile, geneRows, mainTaxid, mappedGeneFile, ORTHOLOG_ORGANISMS, type GeneFormat, type MappedGeneFormat } from './geneExport'
 import { groupEntities } from './grouping'
 import type { EntityRow, SortKey, SortState } from './rows'
@@ -416,7 +417,7 @@ export default function EntityTable({
                 </select>
                 <span className="et-muted">(.tsv, gene for gene)</span>
               </div>
-              {mapState.busy && <p className="et-muted">Mapping with g:Profiler…</p>}
+              {mapState.busy && <ProgressBar value={null} label="Mapping the genes with g:Profiler" detail="Mapping with g:Profiler…" />}
               {mapState.error && <p className="notice notice-error">{mapState.error}</p>}
             </div>
           </details>

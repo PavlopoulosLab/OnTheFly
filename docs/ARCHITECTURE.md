@@ -111,7 +111,7 @@ the OnTheFly server because Flame sends no CORS headers.
 Two entry points use this call. Each document's (or sheet's) Entities tab has a **Send to Flame** button
 (`flame/QuickFlame.tsx`) that sends one list with that tab's genes only: the selected ones, or all genes recognised
 unambiguously when none is selected, for the document's own organism. Combining several documents is a separate,
-global page, **Flame lists** (`#/flame`, `pages/FlameLists.tsx` around `flame/SendToFlame.tsx`): it lists every
+global page, **Gene Lists for Flame** (`#/flame`, `pages/FlameLists.tsx` around `flame/SendToFlame.tsx`): it lists every
 annotated document (and every sheet of a workbook) with its number of selected genes; the user ticks any number
 of them (Select all / none) and sends them **in one call**, so Flame opens a single workspace holding all lists. Lists: one per ticked document/sheet (named
 `file` or `file › sheet`, only the selected genes that occur there) or one merged, de-duplicated list
@@ -148,7 +148,7 @@ The TypeScript shapes are in `frontend/src/types.ts` and are authoritative for b
 Stored files live under `ONTHEFLY_STORAGE_DIR` (default: a temp dir) as `<uuid>/original.<ext>` and
 `<uuid>/document.pdf`, and are deleted after `ONTHEFLY_RETENTION_HOURS` (default 24). Uploaded file
 names are never passed to a shell: converters run with argument lists, inside the document's own
-directory, with a timeout (`ONTHEFLY_CONVERT_TIMEOUT_S`, default 180).
+directory, with a timeout (`ONTHEFLY_CONVERT_TIMEOUT_S`, default 120).
 
 ## Configuration (environment variables)
 
@@ -158,7 +158,10 @@ directory, with a timeout (`ONTHEFLY_CONVERT_TIMEOUT_S`, default 180).
 | `ONTHEFLY_MAX_FILES` | `30` |
 | `ONTHEFLY_STORAGE_DIR` | system temp dir + `/onthefly` |
 | `ONTHEFLY_RETENTION_HOURS` | `24` |
-| `ONTHEFLY_CONVERT_TIMEOUT_S` | `180` |
+| `ONTHEFLY_CONVERT_TIMEOUT_S` | `120` |
+| `ONTHEFLY_ANNOTATE_TIMEOUT_S` | `120` (browser limit per document; tagger deadline 15 s less) |
+| `ONTHEFLY_MAX_OFFICE_MB` | `10` (.doc, .docx, .odt, .rtf) |
+| `ONTHEFLY_MAX_SPREADSHEET_MB` | `5` (.xls, .xlsx, .xlsm, .ods) |
 | `ONTHEFLY_MAX_STORAGE_MB` | `10240` (storage quota; 507 when full) |
 | `ONTHEFLY_MAX_PDF_MB` | `100` (largest converted PDF kept) |
 | `ONTHEFLY_WORKER_MEMORY_MB` | `2048` (address-space limit of the parsing worker; Linux only) |

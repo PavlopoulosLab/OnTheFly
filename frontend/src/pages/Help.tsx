@@ -8,6 +8,7 @@ import ApiScripts from './ApiScripts'
 import ExamplesSection from './ExamplesSection'
 import FileTypesSection from './FileTypesSection'
 import FlameSection from './FlameSection'
+import VersionsSection from './VersionsSection'
 import { ExtLink, FlameCitations, OnTheFlyCitations, Section } from './helpParts'
 import { CategoriesSection, FormatsSection } from './ReferenceSections'
 
@@ -23,6 +24,7 @@ const CATEGORY_GROUPS = [...new Set(CATEGORIES.map((c) => c.group))]
 
 const SECTIONS = [
   { id: 'help-overview', title: 'What OnTheFly does' },
+  { id: 'help-versions', title: 'OnTheFly 1.0, 2.0 and 3.0 compared' },
   { id: 'help-flame', title: 'Functional enrichment with Flame 3.0' },
   { id: 'help-formats', title: 'Supported formats and limits' },
   { id: 'help-filetypes', title: 'Working with Excel and other file types (and installing converters)' },
@@ -119,6 +121,8 @@ export default function Help({ config, organisms, examples }: HelpProps) {
         </p>
       </Section>
 
+      <VersionsSection />
+
       <FlameSection flameUrl={flameUrl} />
 
       <FormatsSection config={config} />
@@ -130,12 +134,14 @@ export default function Help({ config, organisms, examples }: HelpProps) {
       <Section id="help-steps" title="Step by step">
         <ol className="steps-list">
           <li>
-            <strong>Choose the entity types</strong> under <em>Annotation options</em> (all are selected by default).
+            <strong>Choose the entity types</strong> under <em>Annotation settings</em> in the left panel (all are selected by default).
           </li>
           <li>
-            <strong>Add documents</strong>: drag files onto the upload area or click <em>Choose files…</em>, paste text
-            and click <em>Add text</em>, or click an example: on the start screen (<em>Try an example</em>, by file type)
-            or in the <em>Examples</em> list on the left (try{' '}
+            <strong>Add documents</strong> with the cards of the <em>Add documents</em> view (the start screen, or{' '}
+            <em>+ Add documents</em> next to the document tabs and in the left panel): <em>PDF articles</em>,{' '}
+            <em>Word and OpenOffice</em>, <em>Spreadsheets and tables</em>, <em>Images (OCR)</em>, <em>Any supported
+            file</em>, <em>Paste text</em>, <em>From the literature</em> (PubMed, PMC, DOI), <em>Open a saved
+            session</em> and <em>Examples</em> (try{' '}
             <a href={exampleHref('excel_multi_sheet.xlsx')}>the Excel example with several sheets</a>). Each file
             becomes a document with its own tab. The document list shows the progress of each file; if the server cannot
             convert a file, it shows why.
@@ -147,7 +153,7 @@ export default function Help({ config, organisms, examples }: HelpProps) {
             taxonomy id to find it{organisms.length > 0 && <> ({organisms.length} organisms are listed)</>}. Organisms
             that Flame 3.0 does not support are marked <span className="tag tag-warn">not in Flame</span>
             {notInFlame > 0 && <> ({notInFlame} at present)</>}. Documents of different organisms can be open together;
-            the organism under <em>Annotation options</em> is only the one proposed for new documents.
+            the organism under <em>Annotation settings</em> is only the one proposed for new documents.
           </li>
           <li>
             <strong>Change a document's organism</strong> at any time with <em>Change organism…</em>, at the right of
@@ -195,7 +201,7 @@ export default function Help({ config, organisms, examples }: HelpProps) {
           <li>
             <strong>Send genes to Flame 3.0</strong>: in a document's <em>Entities</em> tab, <em>Send to Flame</em> sends
             the genes of that document or sheet (the selected ones, or all recognised genes if none is selected). To
-            combine several documents, open <a href={hrefOf('flame')}>Flame lists</a> in the header, tick the documents
+            combine several documents, open <a href={hrefOf('flame')}>Gene Lists for Flame</a> in the header, tick the documents
             and sheets whose selected genes you want, and send them all in one go.
           </li>
           <li>
@@ -224,7 +230,7 @@ export default function Help({ config, organisms, examples }: HelpProps) {
       <Section id="help-documents" title="Documents, tabs and sheets">
         <ul>
           <li>
-            <strong>From the literature.</strong> Under <em>From the literature</em> (left panel), enter a PubMed ID
+            <strong>From the literature.</strong> In the <em>From the literature</em> card, enter a PubMed ID
             (e.g. 28630039), a PMC ID (e.g. PMC5476803), a DOI or an article link and click <em>Fetch</em>. The server
             fetches the article from <ExtLink href="https://europepmc.org">Europe PMC</ExtLink>: the full text (title,
             abstract, sections, figure and table captions, without the references) when it is open access, otherwise the
@@ -235,7 +241,7 @@ export default function Help({ config, organisms, examples }: HelpProps) {
             copy of it, in a new tab, annotated with another organism (for example the human and the mouse genes of the
             same paper). The copy shares the converted PDF, so nothing is uploaded again. See the differences in the
             Entities tab with <em>All documents</em>, in the similarity heatmaps, in the Co-occurrence analysis tab, or in the UpSet plot
-            of the Flame lists page.
+            of the Gene Lists for Flame page.
           </li>
           <li>
             <strong>Every document has its own tab</strong> above the viewer: each uploaded file, each piece of pasted
@@ -545,9 +551,9 @@ export default function Help({ config, organisms, examples }: HelpProps) {
           selected, all genes/proteins recognised there unambiguously.
         </p>
         <h3>
-          Several documents together: <a href={hrefOf('flame')}>Flame lists</a>
+          Several documents together: <a href={hrefOf('flame')}>Gene Lists for Flame</a>
         </h3>
-        <p>Combining lists from several files is a separate page, opened with <em>Flame lists</em> in the header.</p>
+        <p>Combining lists from several files is a separate page, opened with <em>Gene Lists for Flame</em> in the header.</p>
         <ol>
           <li>
             Under <em>Genes to send</em>, choose <em>Selected genes</em> (the genes/proteins you selected in the tables,
@@ -555,7 +561,7 @@ export default function Help({ config, organisms, examples }: HelpProps) {
             document). With nothing selected, all recognised genes are used.
           </li>
           <li>
-            On the <a href={hrefOf('flame')}>Flame lists</a> page every annotated document (and every sheet of a
+            On the <a href={hrefOf('flame')}>Gene Lists for Flame</a> page every annotated document (and every sheet of a
             workbook) is listed with the number of genes it would send; a document without any shows a short
             message explaining why when you tick it.{' '}
             <strong>Tick one or many</strong> of them, or use <em>Select all</em> / <em>Select none</em>.
@@ -596,7 +602,7 @@ export default function Help({ config, organisms, examples }: HelpProps) {
             uncompressed (large at high resolution). The network is exported as it is on screen (zoom, layout, bundles).
           </li>
           <li>
-            <strong>Save session</strong> (Documents section) saves everything in one file (<code>.onthefly.json</code>):
+            <strong>Save session</strong> (<em>Save and export</em> in the left panel) saves everything in one file (<code>.onthefly.json</code>):
             the documents' PDFs, page texts and annotations, each document's organism, the annotation settings, the
             selection and the gene names. <strong>Open session…</strong> reopens it later, also after the server has
             deleted the documents: the PDFs are uploaded again and the saved annotations are reused, so nothing is
@@ -629,7 +635,7 @@ export default function Help({ config, organisms, examples }: HelpProps) {
             DOID:…, BTO:… and so on; ambiguous matches keep all their candidates.
           </li>
           <li>
-            <strong>Custom terms</strong> (Annotation options): your own list of words or names, one per line (e.g. a
+            <strong>Custom terms</strong> (Annotation settings): your own list of words or names, one per line (e.g. a
             lab's gene panel). They are highlighted as <em>Custom term</em> (whole words, any letter case), get their own
             tab in the tables, and count in the statistics and networks. Tick <em>Custom term</em> among the entity types,
             and click <em>Re-annotate</em> after changing the list. Matches never overlap the tagger's own matches.

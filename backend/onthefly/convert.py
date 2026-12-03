@@ -140,6 +140,43 @@ def _looks_like(ext: str, head: bytes) -> bool:
     return False
 
 
+# The part every document of a ZIP-based format has.
+_ZIP_REQUIRED: dict[str, tuple[str, ...]] = {
+    ".docx": ("word/document.xml", "word/document2.xml"),
+    ".xlsx": ("xl/workbook.xml", "xl/workbook2.xml"),
+    ".xlsm": ("xl/workbook.xml", "xl/workbook2.xml"),
+    ".odt": ("content.xml",),
+    ".ods": ("content.xml",),
+}
+
+
+def _describe(head: bytes) -> str | None:
+    """What a file looks like from its first bytes, for error messages."""
+    signatures = [
+        (b"%PDF", "a PDF"),
+        (_ZIP, "a ZIP archive"),
+        (_OLE, "an old-format Office file (.doc/.xls)"),
+        (b"\x89PNG", "a PNG image"),
+        (b"\xff\xd8\xff", "a JPEG image"),
+        (b"GIF8", "a GIF image"),
+        (b"{\\rtf", "an RTF document"),
+        (b"%!", "a PostScript file"),
+        (b"\x1f\x8b", "a gzip archive"),
+        (b"Rar!", "a RAR archive"),
+        (b"7z\xbc\xaf", "a 7-Zip archive"),
+        (b"MZ", "a Windows program"),
+        (b"\x7fELF", "a program"),
+    ]
+    for sig, what in signatures:
+        if head.startswith(sig):
+            return what
+    if _looks_like_markup(head):
+        return "a web page or XML"
+    if not _looks_binary(head):
+        return "plain text"
+    return None
+
+
 def _looks_binary(head: bytes) -> bool:
     if head.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE, codecs.BOM_UTF8)):
         return False
@@ -191,9 +228,20 @@ def check_content(path: Path, ext: str) -> None:
             f"This {ext} file is really a web page (HTML/XML saved with a {kind} name), which OnTheFly does not "
             f"open. Open it in {kind} or LibreOffice and save it as {fix} or PDF.",
         )
-    if not _looks_like(ext, head):
+    if ext in _ZIP_FORMATS and head.startswith(_OLE):
+        # Office keeps password-protected .docx/.xlsx in an OLE container; old .doc/.xls renamed look the same.
         raise ConversionError(
-            415, f"The file's content does not look like a {ext} file. Check that it is not damaged or misnamed."
+            415,
+            f"This {ext} file is protected by a password, or is an old-format Office file renamed to {ext}. "
+            f"Remove the password (or open it and save it again as {ext}) and upload it again.",
+        )
+    if not _looks_like(ext, head):
+        found = _describe(head)
+        raise ConversionError(
+            415,
+            f"The file's content does not look like a {ext} file"
+            + (f" (it looks like {found})" if found else "")
+            + ". Check that it is not damaged or misnamed; it was not analysed.",
         )
     if ext in _ZIP_FORMATS:
         _check_zip(path, ext)
@@ -208,6 +256,14 @@ def _check_zip(path: Path, ext: str) -> None:
         raise ConversionError(422, f"The {ext} file is damaged and cannot be opened.") from None
     if len(entries) > MAX_ZIP_ENTRIES or sum(e.file_size for e in entries) > MAX_UNZIPPED_BYTES:
         raise ConversionError(422, f"The {ext} file unpacks to too much data to be processed.")
+    names = {e.filename for e in entries}
+    required = _ZIP_REQUIRED.get(ext)
+    if required and not any(n in names for n in required):
+        raise ConversionError(
+            422,
+            f"The file is a ZIP archive but not a {ext} document (its {required[0]} part is missing). "
+            "Check that it is not damaged or misnamed; it was not analysed.",
+        )
 
 
 # ---------------------------------------------------------------------------------------------------

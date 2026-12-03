@@ -115,7 +115,7 @@ export default function EntityPanel({
           ) : (
             <p className="qf-hint">
               To send the genes of several documents or sheets to Flame 3.0, use{' '}
-              <a href={hrefOf('flame')}>Flame lists</a>.
+              <a href={hrefOf('flame')}>Gene Lists for Flame</a>.
             </p>
           )}
         </>

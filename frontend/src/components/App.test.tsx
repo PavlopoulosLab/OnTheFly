@@ -228,7 +228,7 @@ describe('App', () => {
     const logo = $<HTMLImageElement>('.brand-logo')!
     expect(logo.getAttribute('src')).toMatch(/logo\.svg$/)
     expect(logo.alt).toBe('OnTheFly')
-    expect($$('.site-nav a').map((a) => a.textContent)).toEqual(['Home', 'Annotate', 'Flame lists', 'Help', 'About'])
+    expect($$('.site-nav a').map((a) => a.textContent)).toEqual(['Home', 'Annotate', 'Gene Lists for Flame', 'Help', 'About'])
     expect($<HTMLAnchorElement>('.flame-link')!.href).toBe('https://flame-enrich.org/')
     expect(container.textContent).toContain('Find genes, chemicals, diseases and more')
   })
@@ -286,7 +286,7 @@ describe('App', () => {
     await flush()
     expect($('.organism-dialog')).toBeNull()
     expect(api.createTextDocument).not.toHaveBeenCalled()
-    expect($<HTMLTextAreaElement>('textarea')!.value.length).toBeGreaterThan(0)
+    expect($<HTMLTextAreaElement>('.add-documents .paste textarea')!.value.length).toBeGreaterThan(0)
   })
 
   it('flags organisms that Flame does not support', async () => {
@@ -311,7 +311,7 @@ describe('App', () => {
 
   it('validates files before uploading and reports server errors per file', async () => {
     api.uploadDocument.mockRejectedValueOnce(new Error('LibreOffice is not installed.'))
-    const input = $<HTMLInputElement>('input[type="file"]')!
+    const input = $<HTMLInputElement>('.add-documents input[type="file"]')!
     const files = [
       new File(['x'], 'bad.exe'),
       new File([new Uint8Array(2 * 1024 * 1024)], 'huge.pdf'),
@@ -319,6 +319,8 @@ describe('App', () => {
     ]
     Object.defineProperty(input, 'files', { value: files, configurable: true })
     await act(async () => input.dispatchEvent(new Event('change', { bubbles: true })))
+    // The files' contents are read (asynchronously) before the organism is asked.
+    await flush()
     await flush()
     expect(api.uploadDocument).toHaveBeenCalledTimes(1)
     expect((api.uploadDocument.mock.calls[0][0] as File).name).toBe('ok.txt')
@@ -365,7 +367,7 @@ describe('App', () => {
     expect($<HTMLAnchorElement>('.brand')!.getAttribute('href')).toBe('#/home')
   })
 
-  it('has a separate Flame lists page for combining several documents, and a per-document Flame button', async () => {
+  it('has a separate Gene Lists for Flame page for combining several documents, and a per-document Flame button', async () => {
     await addPastedText()
     await remountAt('/#/flame')
     expect(container.textContent).toContain('Combine gene lists for Flame 3.0')

@@ -110,6 +110,12 @@ export interface ExampleFile {
 
 export interface AppConfig {
   maxFileMB: number
+  /** Limits for office texts (.doc, .docx, .odt, .rtf) and spreadsheets; absent on older servers. */
+  maxOfficeMB?: number
+  maxSpreadsheetMB?: number
+  /** Time limits (seconds) of converting and of annotating one document. */
+  convertTimeoutS?: number
+  annotateTimeoutS?: number
   maxFiles: number
   /** Lower-case extensions with the dot, e.g. [".pdf", ".docx", ...] */
   acceptedExtensions: string[]
@@ -189,6 +195,8 @@ export interface LoadedDocument {
   customTerms?: string
   /** When and how the current annotation was made (shown in "Parameters used"). */
   run?: AnnotationRun
+  /** While annotating: requests done of all, when it started (ms) and the time limit (s). */
+  annotateProgress?: { done: number; total: number; startedAt: number; limitS: number }
 }
 
 /** One annotation run of a document. */

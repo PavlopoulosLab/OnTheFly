@@ -8,7 +8,7 @@ const NAMES: readonly Route[] = ['home', 'annotate', 'flame', 'help', 'about']
 export const ROUTES: { route: Route; label: string }[] = [
   { route: 'home', label: 'Home' },
   { route: 'annotate', label: 'Annotate' },
-  { route: 'flame', label: 'Flame lists' },
+  { route: 'flame', label: 'Gene Lists for Flame' },
   { route: 'help', label: 'Help' },
   { route: 'about', label: 'About' },
 ]

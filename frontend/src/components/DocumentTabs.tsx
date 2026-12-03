@@ -6,13 +6,17 @@ interface DocumentTabsProps {
   docs: LoadedDocument[]
   activeDocId: string | null
   onActivate: (docId: string) => void
+  /** The "Add documents" view is shown instead of a document. */
+  addOpen?: boolean
+  /** Shows the "Add documents" view. */
+  onAdd?: () => void
 }
 
 export const tabId = (docId: string) => `doc-tab-${docId}`
 export const panelId = (docId: string) => `doc-panel-${docId}`
 
 /** One tab per document (ARIA tabs pattern: arrow keys, Home and End move between tabs). */
-export default function DocumentTabs({ docs, activeDocId, onActivate }: DocumentTabsProps) {
+export default function DocumentTabs({ docs, activeDocId, onActivate, addOpen = false, onAdd }: DocumentTabsProps) {
   const onKeyDown = (e: KeyboardEvent) => {
     const i = docs.findIndex((d) => d.info.id === activeDocId)
     let next = -1
@@ -29,9 +33,10 @@ export default function DocumentTabs({ docs, activeDocId, onActivate }: Document
   }
 
   return (
+    <div className="doc-tabs-bar">
     <div className="doc-tabs" role="tablist" aria-label="Documents" onKeyDown={onKeyDown}>
       {docs.map((doc) => {
-        const active = doc.info.id === activeDocId
+        const active = !addOpen && doc.info.id === activeDocId
         return (
           <button
             key={doc.info.id}
@@ -50,6 +55,18 @@ export default function DocumentTabs({ docs, activeDocId, onActivate }: Document
           </button>
         )
       })}
+    </div>
+      {onAdd && (
+        <button
+          type="button"
+          className={`doc-tab-add${addOpen ? ' is-active' : ''}`}
+          onClick={onAdd}
+          aria-pressed={addOpen}
+          title="Add more documents: files, pasted text, articles, examples or a saved session"
+        >
+          <span aria-hidden="true">+</span> Add documents
+        </button>
+      )}
     </div>
   )
 }

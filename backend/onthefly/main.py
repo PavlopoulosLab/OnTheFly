@@ -228,7 +228,9 @@ def _validation_message(errors: list[dict]) -> str:
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     store = DocumentStore(settings.storage_dir)
-    tagger = TaggerClient(settings.tagger_url)
+    # The server stops tagging a request a little before the browser's limit for the whole document
+    # (annotate_timeout_s), so that the pages done so far still arrive, with a warning.
+    tagger = TaggerClient(settings.tagger_url, deadline_s=max(10.0, settings.annotate_timeout_s - 15.0))
     resolver = StringResolver(settings.string_url)
     conversion_slots = anyio.CapacityLimiter(CONCURRENT_CONVERSIONS)
     limits = ClientLimits(CLIENT_CONVERSIONS, RATE_LIMITS)
@@ -303,6 +305,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         conv = settings.converters
         return {
             "maxFileMB": settings.max_file_mb,
+            "maxOfficeMB": min(settings.max_office_mb, settings.max_file_mb),
+            "maxSpreadsheetMB": min(settings.max_spreadsheet_mb, settings.max_file_mb),
+            "convertTimeoutS": settings.convert_timeout_s,
+            "annotateTimeoutS": settings.annotate_timeout_s,
             "maxFiles": settings.max_files,
             "acceptedExtensions": ACCEPTED_EXTENSIONS,
             "converters": {"libreoffice": conv.libreoffice, "ocr": conv.ocr, "ghostscript": conv.ghostscript},
@@ -433,9 +439,28 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             store.delete(doc_id)
             accepted = ", ".join(ACCEPTED_EXTENSIONS)
             raise HTTPException(415, f"Files of type {ext or '(no extension)'} are not supported. Accepted: {accepted}.")
+        if size > settings.max_bytes_for(ext):
+            store.delete(doc_id)
+            raise HTTPException(413, size_limit_message(ext, size))
         src = doc_dir / f"original{ext}"
         part.replace(src)
         return await convert_and_register(request, doc_id, doc_dir, src, ext, name, size)
+
+    def size_limit_message(ext: str, size: int) -> str:
+        limit_mb = settings.max_bytes_for(ext) // (1024 * 1024)
+        fmt = EXTENSION_FORMATS.get(ext)
+        actual = f"{size / (1024 * 1024):.1f} MB"
+        if fmt == "office":
+            return (
+                f"This {ext} document is {actual}; Word and other office documents are limited to {limit_mb} MB. "
+                "Save it as PDF (usually much smaller) or split it, and upload that instead."
+            )
+        if fmt == "table":
+            return (
+                f"This {ext} spreadsheet is {actual}; spreadsheets are limited to {limit_mb} MB. "
+                "Save only the sheets you need, or save them as CSV, and upload that instead."
+            )
+        return f"The file is larger than the {limit_mb} MB limit."
 
     @app.post("/api/documents/text", status_code=201)
     async def create_text_document(request: Request) -> dict:

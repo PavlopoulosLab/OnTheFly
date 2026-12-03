@@ -15,6 +15,7 @@ import type { AppConfig, DocumentSection, LoadedDocument, Organism, ProteinInfo,
 import { fmt, usePalette, useWidth } from './charts'
 import { checkKnown, type KnownSource } from '../api'
 import { ExportButton } from '../export/ExportDialog'
+import { ProgressBar } from '../components/Progress'
 import { exportNetwork } from './networkExport'
 import ViewerLinks from './ViewerLinks'
 import { BUNDLE_LIGHT, BUNDLE_STRONG, bundleEdges, smoothPath } from './bundling'
@@ -126,7 +127,11 @@ export default function NetworkView({
   const [hiddenRelations, setHiddenRelations] = useState<ReadonlySet<RelationType | 'none'>>(new Set())
   /** Known associations per link key "a|b": from STRING, DISEASES, TISSUES (checked on request). */
   const [known, setKnown] = useState<ReadonlyMap<string, { checked: boolean; known: boolean; sources: KnownSource[] }>>(new Map())
-  const [knownState, setKnownState] = useState<{ busy: boolean; notes: string[]; error: string | null }>({ busy: false, notes: [], error: null })
+  const [knownState, setKnownState] = useState<{ busy: boolean; notes: string[]; error: string | null; done?: number; total?: number }>({
+    busy: false,
+    notes: [],
+    error: null,
+  })
   const [knownFilter, setKnownFilter] = useState<'all' | 'known' | 'new'>('all')
 
   const rows = useMemo(
@@ -188,7 +193,9 @@ export default function NetworkView({
       // The server takes at most 5,000 pairs per request: large networks are checked in batches.
       const results = new Map<string, { checked: boolean; known: boolean; sources: KnownSource[] }>()
       const notes = new Set<string>()
+      const batches = Math.max(1, Math.ceil(usable.length / KNOWN_BATCH))
       for (let i = 0; i < usable.length; i += KNOWN_BATCH) {
+        setKnownState({ busy: true, notes: [], error: null, done: i / KNOWN_BATCH, total: batches })
         const batch = usable.slice(i, i + KNOWN_BATCH)
         const res = await checkKnown(taxid, batch.map(({ a, b }) => ({ a, b })))
         batch.forEach((x, j) => results.set(x.key, res.results[j]))
@@ -594,6 +601,13 @@ export default function NetworkView({
           {knownState.busy ? 'Checking…' : known.size ? 'Check again' : 'Check known associations'}
         </button>
         <span className="st-sub">STRING · DISEASES · TISSUES</span>
+        {knownState.busy && (
+          <ProgressBar
+            value={knownState.total && knownState.total > 1 ? (knownState.done ?? 0) / knownState.total : null}
+            label="Checking the links in the databases"
+            detail={knownState.total && knownState.total > 1 ? `Batch ${(knownState.done ?? 0) + 1} of ${knownState.total}` : 'Looking up the links…'}
+          />
+        )}
         {known.size > 0 && (
           <>
             <span className="nw-known-count is-known">{knownCounts.known} known</span>

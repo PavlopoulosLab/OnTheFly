@@ -2,6 +2,7 @@ import { sectionsOf } from '../sections'
 import type { LoadedDocument } from '../types'
 import { matchCount } from './docState'
 import { formatBytes, SOURCE_FORMAT_LABEL } from './files'
+import { ProgressBar, TimedProgress } from './Progress'
 
 /** A file the user added that has no DocumentInfo yet (queued, uploading/converting, or failed). */
 export interface PendingUpload {
@@ -12,6 +13,10 @@ export interface PendingUpload {
   error?: string
   /** Set when this is a bundled example being opened (file name of the example). */
   example?: string
+  /** Fraction of the file sent (uploads), and when the server started converting it, with its time limit (s). */
+  sent?: number
+  convertingSince?: number
+  convertLimitS?: number
 }
 
 interface DocumentListProps {
@@ -109,6 +114,15 @@ export default function DocumentList({
               {pages !== undefined && <span>{pages === 1 ? '1 page' : `${pages} pages`}</span>}
               <StatusBadge doc={doc} />
             </div>
+            {doc.status === 'annotating' && doc.annotateProgress && (
+              <TimedProgress
+                label="Annotating"
+                startedAt={doc.annotateProgress.startedAt}
+                limitS={doc.annotateProgress.limitS}
+                done={doc.annotateProgress.done}
+                total={doc.annotateProgress.total}
+              />
+            )}
             <div className="doc-organism-line">
               <span className="doc-organism-name" title="Genes/proteins are recognised for this organism">
                 {organismLabel(doc)}
@@ -196,9 +210,20 @@ export default function DocumentList({
               <span className="badge badge-error">{u.example ? 'Example not opened' : 'Upload failed'}</span>
             )}
           </div>
-          {u.status === 'uploading' && (
-            <div className="progress" role="progressbar" aria-label={`${u.example ? 'Opening' : 'Uploading'} ${u.name}`} />
-          )}
+          {u.status === 'uploading' &&
+            (u.convertingSince !== undefined ? (
+              <TimedProgress
+                label={u.example ? 'Opening' : 'Converting'}
+                startedAt={u.convertingSince}
+                limitS={u.convertLimitS ?? 120}
+              />
+            ) : (
+              <ProgressBar
+                value={u.sent ?? null}
+                label={`${u.example ? 'Opening' : 'Uploading'} ${u.name}`}
+                detail={u.sent !== undefined ? `Uploading ${Math.floor(u.sent * 100)}%` : undefined}
+              />
+            ))}
           {u.status === 'error' && (
             <div className="doc-error" role="alert">
               {u.error}

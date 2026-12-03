@@ -142,7 +142,13 @@ class Settings:
     max_files: int = 30
     storage_dir: Path = field(default_factory=lambda: Path(tempfile.gettempdir()) / "onthefly")
     retention_hours: int = 24
-    convert_timeout_s: int = 180
+    # Time limits of one document (seconds): converting it to PDF, and annotating it.
+    convert_timeout_s: int = 120
+    annotate_timeout_s: int = 120
+    # Office texts (.doc, .docx, .odt, .rtf) and spreadsheets (.xls, .xlsx, .xlsm, .ods) are refused above these
+    # sizes (MB): they expand a lot when converted and laid out, so large ones are slow and memory-hungry.
+    max_office_mb: int = 10
+    max_spreadsheet_mb: int = 5
     static_dir: Path = BACKEND_DIR.parent / "frontend" / "dist"
     examples_dir: Path = BACKEND_DIR.parent / "examples"
     # Total size of everything under storage_dir; new documents are refused (HTTP 507) beyond it.
@@ -174,6 +180,16 @@ class Settings:
     def max_file_bytes(self) -> int:
         return self.max_file_mb * 1024 * 1024
 
+    def max_bytes_for(self, ext: str) -> int:
+        """Largest accepted upload for a file extension (bytes)."""
+        fmt = EXTENSION_FORMATS.get(ext)
+        mb = self.max_file_mb
+        if fmt == "office":
+            mb = min(mb, self.max_office_mb)
+        elif fmt == "table":
+            mb = min(mb, self.max_spreadsheet_mb)
+        return mb * 1024 * 1024
+
     @property
     def max_storage_bytes(self) -> int:
         return self.max_storage_mb * 1024 * 1024
@@ -199,7 +215,10 @@ class Settings:
             max_files=_env_int("ONTHEFLY_MAX_FILES", 30),
             storage_dir=Path(storage) if storage else Path(tempfile.gettempdir()) / "onthefly",
             retention_hours=_env_int("ONTHEFLY_RETENTION_HOURS", 24),
-            convert_timeout_s=_env_int("ONTHEFLY_CONVERT_TIMEOUT_S", 180, minimum=5),
+            convert_timeout_s=_env_int("ONTHEFLY_CONVERT_TIMEOUT_S", 120, minimum=5),
+            annotate_timeout_s=_env_int("ONTHEFLY_ANNOTATE_TIMEOUT_S", 120, minimum=20),
+            max_office_mb=_env_int("ONTHEFLY_MAX_OFFICE_MB", 10),
+            max_spreadsheet_mb=_env_int("ONTHEFLY_MAX_SPREADSHEET_MB", 5),
             static_dir=static_dir,
             examples_dir=examples_dir,
             max_storage_mb=_env_int("ONTHEFLY_MAX_STORAGE_MB", 10240),

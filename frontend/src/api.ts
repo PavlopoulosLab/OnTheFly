@@ -65,10 +65,44 @@ export const getConfig = () => request<AppConfig>('/api/config')
 
 export const getOrganisms = () => request<Organism[]>('/api/organisms')
 
-export function uploadDocument(file: File, signal?: AbortSignal): Promise<DocumentInfo> {
+/**
+ * Uploads a file; the server converts it before answering. `onSent` reports the fraction of the file sent
+ * (1 when the upload is complete and the conversion starts), which needs XMLHttpRequest (fetch has no upload
+ * progress).
+ */
+export function uploadDocument(file: File, signal?: AbortSignal, onSent?: (fraction: number) => void): Promise<DocumentInfo> {
   const form = new FormData()
   form.append('file', file, file.name)
-  return request<DocumentInfo>('/api/documents', { method: 'POST', body: form, signal })
+  if (!onSent || typeof XMLHttpRequest === 'undefined') {
+    return request<DocumentInfo>('/api/documents', { method: 'POST', body: form, signal })
+  }
+  return new Promise<DocumentInfo>((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', apiPath('/api/documents'))
+    xhr.responseType = 'text'
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && e.total > 0) onSent(Math.min(0.999, e.loaded / e.total))
+    }
+    xhr.upload.onload = () => onSent(1)
+    xhr.onload = () => {
+      let body: unknown = null
+      try {
+        body = JSON.parse(xhr.responseText)
+      } catch {
+        /* not JSON */
+      }
+      if (xhr.status >= 200 && xhr.status < 300 && body) return resolve(body as DocumentInfo)
+      const detail = (body as { detail?: unknown } | null)?.detail
+      reject(new ApiError(xhr.status, typeof detail === 'string' ? detail : `${xhr.status} ${xhr.statusText}`))
+    }
+    xhr.onerror = () => reject(new ApiError(0, 'The OnTheFly server could not be reached. Check your connection and try again.'))
+    xhr.onabort = () => reject(new DOMException('The upload was cancelled.', 'AbortError'))
+    if (signal) {
+      if (signal.aborted) return xhr.abort()
+      signal.addEventListener('abort', () => xhr.abort(), { once: true })
+    }
+    xhr.send(form)
+  })
 }
 
 export const createTextDocument = (text: string, name?: string) =>

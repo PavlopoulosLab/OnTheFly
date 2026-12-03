@@ -617,3 +617,26 @@ def test_workspace_link_accepts_www_variant_of_flame_host():
         workspace_link("https://flame-enrich.org", "https://evil.example/w/abc")
     with _pytest.raises(FlameError):
         workspace_link("https://flame-enrich.org", "https://www.evil-flame-enrich.org/w/abc")
+
+
+def test_large_office_documents_and_spreadsheets_are_refused(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from onthefly.main import create_app
+
+    from .conftest import make_settings
+
+    settings = make_settings(tmp_path, max_office_mb=1, max_spreadsheet_mb=1)
+    with TestClient(create_app(settings)) as c:
+        cfg = c.get("/api/config").json()
+        assert cfg["maxOfficeMB"] == 1 and cfg["maxSpreadsheetMB"] == 1
+        assert cfg["convertTimeoutS"] == 120 and cfg["annotateTimeoutS"] == 120
+        big = b"PK\x03\x04" + b"x" * (1024 * 1024 + 10)
+        r = c.post("/api/documents", files={"file": ("big.docx", big, "application/octet-stream")})
+        assert r.status_code == 413 and "save it as pdf" in r.json()["detail"].lower()
+        r = c.post("/api/documents", files={"file": ("big.xlsx", big, "application/octet-stream")})
+        assert r.status_code == 413 and "spreadsheets are limited to 1 MB" in r.json()["detail"]
+        # other formats keep the general limit
+        r = c.post("/api/documents", files={"file": ("big.txt", b"TP53 " * 220_000, "text/plain")})
+        assert r.status_code == 201
+        assert [p.name for p in settings.storage_dir.iterdir()] != []
