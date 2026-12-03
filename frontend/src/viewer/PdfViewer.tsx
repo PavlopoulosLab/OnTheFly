@@ -14,6 +14,7 @@ import * as pdfjsLib from 'pdfjs-dist'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { TextContent } from 'pdfjs-dist/types/src/display/api'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import { apiPath } from '../api'
 import FullscreenButton from '../components/FullscreenButton'
 import { ocrKind, ocrPopupNote } from '../components/OcrNotice'
 import type { CategoryKey, DocumentSection, LoadedDocument, ProteinInfo, SelectionProps } from '../types'
@@ -108,7 +109,7 @@ function markOf(target: EventTarget | null): HTMLElement | null {
 export default function PdfViewer(props: PdfViewerProps) {
   const { doc, proteinInfo, visibleCategories, selected, onSelect, focus, section } = props
   const docId = doc.info.id
-  const pdfUrl = doc.info.pdfUrl
+  const pdfUrl = apiPath(doc.info.pdfUrl)
   const canLoad = doc.status !== 'uploading' && !!pdfUrl
 
   const [loaded, setLoaded] = useState<Loaded | null>(null)

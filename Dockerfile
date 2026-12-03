@@ -20,6 +20,11 @@
 # ---------------------------------------------------------------------------
 FROM node:22-bookworm-slim AS frontend
 
+# Path the app is served under, e.g. /onthefly/ to deploy at example.com/onthefly instead of the
+# domain root. Baked into the built JS/HTML (asset and API paths), so changing it means rebuilding the
+# image; see docker-compose.yml's ONTHEFLY_BASE_PATH, which sets this automatically.
+ARG BASE_PATH=/
+
 WORKDIR /src/frontend
 
 # Install dependencies first so this layer is cached until the lock file changes.
@@ -27,7 +32,7 @@ COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 
 COPY frontend/ ./
-RUN npm run build
+RUN VITE_BASE_PATH="$BASE_PATH" npm run build
 
 
 # ---------------------------------------------------------------------------

@@ -33,10 +33,20 @@ async function readError(res: Response): Promise<ApiError> {
   return new ApiError(res.status, message)
 }
 
+const BASE = import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : `${import.meta.env.BASE_URL}/`
+
+/**
+ * Prefixes a root-relative path from the server (e.g. a pdfUrl or downloadUrl field) with the app's
+ * own base path, so it still resolves correctly when the app is deployed under a subpath (see
+ * vite.config.ts). Every call below goes through this via request(); use it directly for a path that
+ * bypasses request(), such as PdfViewer's pdfUrl or ExamplesMenu's downloadUrl.
+ */
+export const apiPath = (path: string) => `${BASE}${path.replace(/^\//, '')}`
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response
   try {
-    res = await fetch(path, init)
+    res = await fetch(apiPath(path), init)
   } catch {
     throw new ApiError(0, 'The OnTheFly server could not be reached. Check your connection and try again.')
   }

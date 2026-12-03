@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AnnotateRequest, AppConfig, DocumentInfo, DocumentSection, ExampleFile } from '../types'
 
 const api = vi.hoisted(() => ({
+  apiPath: (path: string) => path,
   getConfig: vi.fn(),
   getOrganisms: vi.fn(),
   uploadDocument: vi.fn(),
