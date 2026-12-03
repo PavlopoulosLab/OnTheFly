@@ -31,7 +31,9 @@ from .flame import FlameError, build_payload, send_to_flame
 from . import viz
 from .genemap import GeneMapError, map_genes
 from .known import check_known
-from .literature import LiteratureError, fetch_article
+from .literature import LiteratureError, fetch_article, preview_article
+from .entrez import EntrezError
+from .entrez import search as entrez_search
 from .resolve import StringResolver
 from .security import (
     ClientLimits,
@@ -68,6 +70,7 @@ RATE_LIMITS = {
     "resolve": (600, RATE_WINDOW_S),
     "flame": (60, RATE_WINDOW_S),
     "network": (60, RATE_WINDOW_S),
+    "literature": (120, RATE_WINDOW_S),
 }
 CLIENT_CONVERSIONS = 6
 
@@ -78,6 +81,8 @@ BODY_LIMITS = {
     "/api/resolve": (512 * 1024, f"Too many identifiers in one request (at most {MAX_RESOLVE_IDS:,})."),
     "/api/flame": (8 * 1024 * 1024, "The gene lists are too large to send to Flame."),
     "/api/documents/literature": (16 * 1024, "The article identifier is too long."),
+    "/api/literature/preview": (16 * 1024, "The article identifier is too long."),
+    "/api/literature/search": (16 * 1024, "The search is too long."),
     "/api/network/send": (4 * 1024 * 1024, "The network is too large to send."),
     "/api/network/known": (2 * 1024 * 1024, "Too many links to check."),
     "/api/genes/map": (1024 * 1024, "Too many genes to map."),
@@ -112,8 +117,16 @@ class ResolveBody(BaseModel):
     ids: list[Annotated[str, StringConstraints(max_length=200)]] = Field(max_length=MAX_RESOLVE_IDS)
 
 
+class LiteratureSearchBody(BaseModel):
+    db: Literal["pubmed", "pmc"] = "pubmed"
+    term: Annotated[str, StringConstraints(max_length=1000)]
+    start: int = Field(default=0, ge=0, le=990)
+
+
 class LiteratureBody(BaseModel):
     id: Annotated[str, StringConstraints(max_length=300)]
+
+
 
 
 class NetworkNodeBody(BaseModel):
@@ -499,6 +512,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         src.write_bytes(data)
         return await convert_and_register(request, doc_id, doc_dir, src, ".txt", name, len(data))
 
+    @app.post("/api/literature/search")
+    async def literature_search(body: LiteratureSearchBody, request: Request) -> dict:
+        """PubMed or PubMed Central search in Entrez syntax: 10 results per page (title, authors, journal, year)."""
+        limit_rate(request, "literature")
+        try:
+            return await entrez_search(settings.entrez_url, body.db, body.term, body.start, settings.ncbi_api_key)
+        except EntrezError as exc:
+            raise HTTPException(exc.status, exc.message) from None
+
+    @app.post("/api/literature/preview")
+    async def literature_preview(body: LiteratureBody, request: Request) -> dict:
+        """Title, authors, journal, year and abstract of one article, shown before it is added."""
+        limit_rate(request, "literature")
+        try:
+            return await preview_article(settings.europepmc_url, body.id)
+        except LiteratureError as exc:
+            raise HTTPException(exc.status, exc.message) from None
+
     @app.post("/api/documents/literature", status_code=201)
     async def create_literature_document(body: LiteratureBody, request: Request) -> dict:
         """An article from Europe PMC (full text if open access, else title and abstract) as a new document."""
@@ -671,7 +702,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/network/send")
     async def send_network(body: NetworkBody, request: Request) -> dict:
-        """Store a co-occurrence network in NORMA or Arena3Dweb; returns the link that opens it."""
+        """Store a co-occurrence network in NORMA or Arena3D; returns the link that opens it."""
         limit_rate(request, "network")
         base = settings.norma_url if body.tool == "norma" else settings.arena3d_url
         try:

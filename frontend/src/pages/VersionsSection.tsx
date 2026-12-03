@@ -57,7 +57,7 @@ const ROWS: { feature: string; v1: string; v2: string; v3: string }[] = [
     feature: 'Networks',
     v1: 'Protein and chemical association networks (STITCH)',
     v2: 'Protein–protein (STRING) and protein–chemical (STITCH) networks',
-    v3: 'Co-occurrence networks (sentence, paragraph, document) with significance (Fisher, FDR), typed relations and known vs new links (STRING, DISEASES, TISSUES); open in NORMA or Arena3Dweb',
+    v3: 'Co-occurrence networks (sentence, paragraph, document) with significance (Fisher, FDR), typed relations and known vs new links (STRING, DISEASES, TISSUES); open in NORMA or Arena3D',
   },
   {
     feature: 'Functional enrichment',

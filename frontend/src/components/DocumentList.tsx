@@ -13,6 +13,8 @@ export interface PendingUpload {
   error?: string
   /** Set when this is a bundled example being opened (file name of the example). */
   example?: string
+  /** An article from the literature (fetched by the server), for the labels. */
+  kind?: 'article'
   /** Fraction of the file sent (uploads), and when the server started converting it, with its time limit (s). */
   sent?: number
   convertingSince?: number
@@ -203,11 +205,13 @@ export default function DocumentList({
             {u.status === 'uploading' && (
               <span className="badge badge-annotating">
                 <span className="spinner" aria-hidden="true" />
-                {u.example ? 'Opening example…' : 'Uploading and converting…'}
+                {u.example ? 'Opening example…' : u.kind ? 'Fetching and converting…' : 'Uploading and converting…'}
               </span>
             )}
             {u.status === 'error' && (
-              <span className="badge badge-error">{u.example ? 'Example not opened' : 'Upload failed'}</span>
+              <span className="badge badge-error">
+                {u.example ? 'Example not opened' : u.kind === 'article' ? 'Article not added' : 'Upload failed'}
+              </span>
             )}
           </div>
           {u.status === 'uploading' &&

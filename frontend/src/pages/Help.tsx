@@ -172,6 +172,10 @@ export default function Help({ config, organisms, examples }: HelpProps) {
             over one for details and database links.
           </li>
           <li>
+            <strong>Close a document</strong> with the <strong>×</strong> on its tab (or in the document list). OnTheFly
+            asks first; closing removes the document and its annotations, and deletes it on the server.
+          </li>
+          <li>
             <strong>Make room for the document.</strong> Drag the divider between the left panel and the document to
             make the panel narrower or wider (double-click it to reset), or click <strong>«</strong> on the divider to
             hide the left panel completely and <strong>»</strong> to bring it back. Zoom the pages with{' '}
@@ -230,8 +234,13 @@ export default function Help({ config, organisms, examples }: HelpProps) {
       <Section id="help-documents" title="Documents, tabs and sheets">
         <ul>
           <li>
-            <strong>From the literature.</strong> In the <em>From the literature</em> card, enter a PubMed ID
-            (e.g. 28630039), a PMC ID (e.g. PMC5476803), a DOI or an article link and click <em>Fetch</em>. The server
+            <strong>From the literature.</strong> In the <em>From the literature</em> card, choose{' '}
+            <em>PubMed</em> or <em>PMC</em> and type a query in Entrez syntax (e.g.{' '}
+            <code>TP53[ti] AND MDM2[ti] AND 2020:2024[dp]</code>; <code>[au]</code> author, <code>open access[filter]</code>{' '}
+            in PMC), then pick <strong>one</strong> article from the results (10 per page, with Previous/Next). Or choose{' '}
+            <em>ID / DOI</em> and enter one PubMed ID (e.g. 28630039), PMC ID (e.g. PMC5476803), DOI or article link. The
+            chosen article is previewed: title, authors, journal, year, abstract and whether the full text is available.
+            If it is the right one, click <em>Add this article…</em> and choose its organism. The server
             fetches the article from <ExtLink href="https://europepmc.org">Europe PMC</ExtLink>: the full text (title,
             abstract, sections, figure and table captions, without the references) when it is open access, otherwise the
             title and abstract, with a note saying so. It opens like any other document.
@@ -465,10 +474,10 @@ export default function Help({ config, organisms, examples }: HelpProps) {
             of a term you drag are drawn straight until you drop it.
           </li>
           <li>
-            <strong>Open in NORMA or Arena3Dweb.</strong> The <em>NORMA</em> and <em>Arena3Dweb</em> buttons send the
+            <strong>Open in NORMA or Arena3D.</strong> The <em>NORMA</em> and <em>Arena3D</em> buttons send the
             network on screen (its terms, links and weights) to these network viewers of our lab, through their APIs, and
-            open it in a new tab. The entity types become NORMA annotation groups, drawn as hulls, and Arena3Dweb layers
-            of a 3D multilayer network. The links work for 24 hours (NORMA) and 1 hour (Arena3Dweb); in Arena3Dweb,
+            open it in a new tab. The entity types become NORMA annotation groups, drawn as hulls, and Arena3D layers
+            of a 3D multilayer network. The links work for 24 hours (NORMA) and 1 hour (Arena3D); in Arena3D,
             confirm the import with <em>Load</em>.
           </li>
           <li>
@@ -660,7 +669,7 @@ export default function Help({ config, organisms, examples }: HelpProps) {
           <li>
             Only when you ask for them: the identifiers of linked terms are sent to STRING and to the JensenLab API (
             <em>Check known associations</em>), gene identifiers to g:Profiler (other identifiers and orthologs), networks
-            to NORMA or Arena3Dweb, and article ids to Europe PMC. <em>Annotated PDF</em> sends the highlight positions to
+            to NORMA or Arena3D, and article ids to Europe PMC. <em>Annotated PDF</em> sends the highlight positions to
             the OnTheFly server, which writes them into the document's PDF.
           </li>
           <li>

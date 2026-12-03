@@ -1,7 +1,7 @@
-"""Send a co-occurrence network to NORMA (https://normaviz.org) or Arena3Dweb (https://www.arena3d.org).
+"""Send a co-occurrence network to NORMA (https://normaviz.org) or Arena3D (https://www.arena3d.org).
 
 Both are network viewers of the Pavlopoulos Lab with an API that stores a network and returns a link that opens
-it. The entity types become NORMA annotation groups (drawn as hulls) and Arena3Dweb layers. The calls go through
+it. The entity types become NORMA annotation groups (drawn as hulls) and Arena3D layers. The calls go through
 the OnTheFly server (fixed hosts, NORMA_URL / ARENA3D_URL), and the returned link must point to that host.
 """
 
@@ -122,12 +122,12 @@ def _check_link(url: str, base_url: str) -> str:
 
 
 async def send(tool: str, base_url: str, name: str, nodes: list[dict], edges: list[dict]) -> dict:
-    """Store the network in NORMA or Arena3Dweb; returns {"tool", "url"}."""
+    """Store the network in NORMA or Arena3D; returns {"tool", "url"}."""
     nodes, edges = validate(nodes, edges)
     if tool == "norma":
         endpoint, payload, label = f"{base_url}/api/external", norma_payload(name, nodes, edges), "NORMA"
     elif tool == "arena3d":
-        endpoint, payload, label = f"{base_url}/api/open", arena_payload(nodes, edges), "Arena3Dweb"
+        endpoint, payload, label = f"{base_url}/api/open", arena_payload(nodes, edges), "Arena3D"
     else:
         raise VizError(422, "Unknown viewer.")
     headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}

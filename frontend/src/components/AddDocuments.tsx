@@ -2,6 +2,7 @@
 // spreadsheets, images for OCR, any file, pasted text, the literature, examples, a saved session). Files can also
 // be dropped anywhere on the view. The left panel keeps the documents, the annotation settings and the outputs.
 import { useRef, useState, type DragEvent, type ReactNode } from 'react'
+import type { ArticlePreview } from '../api'
 import { SESSION_EXTENSION } from '../session'
 import type { AppConfig, ExampleFile } from '../types'
 import ExamplesMenu from './ExamplesMenu'
@@ -17,7 +18,7 @@ interface AddDocumentsProps {
   /** Validates and starts uploading; resolves to the files that were refused. */
   onFiles: (files: File[]) => RejectedFile[] | Promise<RejectedFile[]>
   onAddText: (text: string, name?: string) => Promise<boolean>
-  onFetchLiterature: (id: string) => Promise<boolean>
+  onAddArticles: (articles: ArticlePreview[]) => Promise<boolean>
   onOpenSession: (file: File) => void
   examples: ExampleFile[] | null
   examplesError: string | null
@@ -245,6 +246,10 @@ export default function AddDocuments(props: AddDocumentsProps) {
       )}
 
       <div className="add-grid">
+        <Card icon="text" title="Paste text" tone="slate">
+          <PasteText config={config} count={count} onAdd={props.onAddText} />
+        </Card>
+
         <Card icon="pdf" title="PDF articles" tone="rose">
           <p>Papers, reports and supplements. Scanned PDFs without text are read with OCR.</p>
           <Exts list={pdf} />
@@ -282,11 +287,7 @@ export default function AddDocuments(props: AddDocumentsProps) {
             <span className="lit-badge lit-doi">DOI</span>
             <span className="lit-via">via Europe PMC</span>
           </p>
-          <LiteratureInput config={config} count={count} onFetch={props.onFetchLiterature} />
-        </Card>
-
-        <Card icon="text" title="Paste text" tone="slate">
-          <PasteText config={config} count={count} onAdd={props.onAddText} />
+          <LiteratureInput config={config} count={count} onAdd={props.onAddArticles} />
         </Card>
 
         <Card icon="file" title="Any supported file" tone="teal">

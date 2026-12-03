@@ -1,5 +1,5 @@
 // The network on screen as plain data, for other tools: nodes with their entity-type group (used as NORMA
-// annotation groups and as Arena3Dweb layers), links with their weights.
+// annotation groups and as Arena3D layers), links with their weights.
 import { CATEGORIES, CATEGORY_BY_KEY } from '../categories'
 import type { EntityRow } from '../tables/rows'
 import type { CoEdge } from './network'

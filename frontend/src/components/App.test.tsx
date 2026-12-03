@@ -17,6 +17,9 @@ const api = vi.hoisted(() => ({
   annotate: vi.fn(),
   resolveProteins: vi.fn(),
   sendToFlame: vi.fn(),
+  previewLiterature: vi.fn(),
+  searchEntrez: vi.fn(),
+  fetchLiterature: vi.fn(),
 }))
 vi.mock('../api', () => api)
 
@@ -156,6 +159,9 @@ const flush = () =>
   })
 const $ = <T extends Element = HTMLElement>(sel: string) => container.querySelector<T>(sel)
 const $$ = (sel: string) => Array.from(container.querySelectorAll<HTMLElement>(sel))
+/** A button anywhere on the page, also in pop-ups rendered outside the app's container (portals). */
+const pageButton = (text: string) =>
+  Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent?.trim() === text)
 const button = (text: string | RegExp) =>
   $$('button').find((b) => (typeof text === 'string' ? b.textContent?.trim() === text : text.test(b.textContent ?? '')))
 
@@ -328,10 +334,111 @@ describe('App', () => {
     expect($('.doc-list')!.textContent).toContain('LibreOffice is not installed.')
   })
 
+  it('searches PubMed and adds the one article chosen from the results', async () => {
+    api.searchEntrez.mockResolvedValue({
+      db: 'pubmed', count: 2, start: 0, translation: '',
+      results: [
+        { id: 'PMC1', pmid: '11', pmcid: 'PMC1', doi: null, title: 'First article', authors: 'A B', journal: 'J', year: '2020' },
+        { id: '22', pmid: '22', pmcid: null, doi: null, title: 'Second article', authors: 'C D', journal: 'K', year: '2021' },
+      ],
+    })
+    api.previewLiterature.mockResolvedValue({
+      id: '22', pmid: '22', pmcid: null, doi: null, title: 'Second article', authors: 'C D', journal: 'K', year: '2021',
+      abstract: 'An abstract.', openAccess: false, source: 'MED',
+    })
+    api.fetchLiterature.mockResolvedValue(info('doc-22', 'D 2021 – Second article (PMID 22)'))
+    await act(async () => typeInto($<HTMLInputElement>('.literature input')!, 'TP53[ti]'))
+    await act(async () => button('Search')!.click())
+    await flush()
+    expect(api.searchEntrez).toHaveBeenCalledWith('pubmed', 'TP53[ti]', 0)
+    const radios = Array.from(document.querySelectorAll<HTMLInputElement>('.lit-dialog .lit-list input[type="radio"]'))
+    expect(radios).toHaveLength(2)
+    await act(async () => radios[1].click())
+    // The preview is fetched after a short pause (arrow keys move through the list without fetching each one).
+    await act(async () => new Promise((r) => setTimeout(r, 400)))
+    await flush()
+    expect(api.previewLiterature).toHaveBeenCalledWith('22')
+    expect(document.querySelector('.lit-dialog .lit-result')!.textContent).toContain('Title and abstract only')
+    await act(async () => pageButton('Add this article…')!.click())
+    await flush()
+    await flush()
+    expect(api.fetchLiterature).toHaveBeenCalledWith('22', expect.anything())
+  })
+
+  it('edits pasted text in a large pop-up editor that shares the text', async () => {
+    await act(async () => button('Large editor')!.click())
+    // The pop-up is rendered on the page itself (a portal), outside the app's container.
+    const dialog = document.querySelector<HTMLElement>('.paste-dialog')!
+    const big = dialog.querySelector<HTMLTextAreaElement>('textarea')!
+    await act(async () => typeInto(big, 'TP53 binds MDM2.'))
+    expect(dialog.querySelector('.paste-dialog-count')!.textContent).toContain('3 words')
+    const done = Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent === 'Done')!
+    await act(async () => done.click())
+    expect(document.querySelector('.paste-dialog')).toBeNull()
+    expect($<HTMLTextAreaElement>('.add-documents .paste textarea')!.value).toBe('TP53 binds MDM2.')
+  })
+
+  it('edits custom terms in the large editor', async () => {
+    await act(async () => button('Edit in a large editor')!.click())
+    const dialog = document.querySelector<HTMLElement>('.terms-dialog')!
+    await act(async () => typeInto(dialog.querySelector('textarea')!, 'MyGene1\ncell senescence\n# note'))
+    expect(dialog.querySelector('.terms-dialog-count')!.textContent).toContain('2 terms')
+    const done = Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent === 'Done')!
+    await act(async () => done.click())
+    expect(document.querySelector('.terms-dialog')).toBeNull()
+    expect($<HTMLTextAreaElement>('.custom-terms textarea')!.value).toContain('cell senescence')
+  })
+
+  it('opens the literature search in a large view with a multi-line query', async () => {
+    await act(async () => button('Open the large search view')!.click())
+    const dialog = document.querySelector<HTMLElement>('.lit-dialog')!
+    expect(dialog.querySelector('textarea.lit-query')).not.toBeNull()
+    expect($('.literature')!.textContent).toContain('open in the large view')
+    await act(async () => dialog.querySelector<HTMLButtonElement>('button[aria-label="Close the large search view"]')!.click())
+    expect(document.querySelector('.lit-dialog')).toBeNull()
+  })
+
+  it('closes a document from its tab only after "Are you sure?"', async () => {
+    await addPastedText()
+    await act(async () => $<HTMLButtonElement>('button[aria-label="Close Pasted text 1"]')!.click())
+    expect($('.confirm-dialog')!.textContent).toContain('Close this document?')
+    await act(async () => button('No, keep it')!.click())
+    expect($('.confirm-dialog')).toBeNull()
+    expect($$('.doc-tab').length).toBe(1)
+    await act(async () => $<HTMLButtonElement>('button[aria-label="Close Pasted text 1"]')!.click())
+    await act(async () => button('Yes, close it')!.click())
+    await flush()
+    expect($$('.doc-tab').length).toBe(0)
+    expect(api.deleteDocument).toHaveBeenCalledWith('doc-1')
+  })
+
+  it('previews an article from the literature before asking the organism and adding it', async () => {
+    api.previewLiterature.mockResolvedValue({
+      id: 'PMC5476803', pmid: '27725675', pmcid: 'PMC5476803', doi: null, title: 'NRK1 controls nicotinamide mononucleotide',
+      authors: 'Fletcher RS, Lavery GG', journal: 'Mol Metab', year: '2016', abstract: 'Objective: NAD+ ...', openAccess: true, source: 'MED',
+    })
+    api.fetchLiterature.mockResolvedValue(info('doc-lit', 'Fletcher 2016 – NRK1 controls (PMC5476803)'))
+    await act(async () => button('ID / DOI')!.click())
+    const input = $<HTMLInputElement>('.literature input')!
+    await act(async () => typeInto(input, 'PMC5476803'))
+    await act(async () => button('Preview')!.click())
+    await flush()
+    expect(api.previewLiterature).toHaveBeenCalledWith('PMC5476803')
+    expect(document.querySelector('.lit-dialog .lit-result')!.textContent).toContain('NRK1 controls nicotinamide mononucleotide')
+    expect(document.querySelector('.lit-dialog .lit-result')!.textContent).toContain('Full text')
+    expect(api.fetchLiterature).not.toHaveBeenCalled()
+    await act(async () => pageButton('Add this article…')!.click())
+    await flush()
+    await flush()
+    expect(api.fetchLiterature).toHaveBeenCalledWith('PMC5476803', expect.anything())
+    expect($$('.doc-tab').map((t) => t.textContent)).toEqual(['Fletcher 2016 – NRK1 controls (PMC5476803)'])
+  })
+
   it('removes documents and keeps going if the server cannot delete them', async () => {
     api.deleteDocument.mockRejectedValueOnce(new Error('gone'))
     await addPastedText()
     await act(async () => $<HTMLButtonElement>('button[aria-label="Remove Pasted text 1"]')!.click())
+    await act(async () => button('Yes, close it')!.click())
     await flush()
     expect(api.deleteDocument).toHaveBeenCalledWith('doc-1')
     expect($('[data-testid="viewer"]')).toBeNull()
@@ -435,6 +542,7 @@ describe('App', () => {
 
     // A link clicked later (e.g. on the Help page) works too, within the document limit (2 here).
     await act(async () => $<HTMLButtonElement>('button[aria-label="Remove pdf_file_1.pdf"]')!.click())
+    await act(async () => button('Yes, close it')!.click())
     await act(async () => {
       window.location.hash = '#/annotate?example=pdf_file_1.pdf,excel_multi_sheet.xlsx'
       window.dispatchEvent(new HashChangeEvent('hashchange'))

@@ -111,7 +111,46 @@ export const createTextDocument = (text: string, name?: string) =>
 export const getExamples = () => request<ExampleFile[]>('/api/examples')
 
 /** An article from Europe PMC by PubMed ID, PMC ID or DOI (full text if open access, else title and abstract). */
-export const fetchLiterature = (id: string) => request<DocumentInfo>('/api/documents/literature', json({ id }))
+export const fetchLiterature = (id: string, signal?: AbortSignal) =>
+  request<DocumentInfo>('/api/documents/literature', { ...json({ id }), signal })
+
+/** A Europe PMC record, before it is added (POST /api/literature/search). `id` is what fetchLiterature takes. */
+export interface ArticlePreview {
+  id: string
+  pmid: string | null
+  pmcid: string | null
+  doi: string | null
+  title: string
+  authors: string
+  journal: string
+  year: string
+  abstract: string
+  /** The full text is available (open access in Europe PMC); otherwise title and abstract only. */
+  openAccess: boolean
+  source: string
+}
+
+/** One result of a PubMed / PubMed Central search. `id` (PMC ID or PMID) is what previewLiterature takes. */
+export interface EntrezResult {
+  id: string
+  pmid: string | null
+  pmcid: string | null
+  doi: string | null
+  title: string
+  authors: string
+  journal: string
+  year: string
+}
+
+/** PubMed or PubMed Central search in Entrez syntax, 10 results per page from `start`. */
+export const searchEntrez = (db: 'pubmed' | 'pmc', term: string, start = 0) =>
+  request<{ db: string; count: number; start: number; translation: string; results: EntrezResult[] }>(
+    '/api/literature/search',
+    json({ db, term, start }),
+  )
+
+/** Title, authors, journal, year and abstract of one article (PubMed ID, PMC ID, DOI or link). */
+export const previewLiterature = (id: string) => request<ArticlePreview>('/api/literature/preview', json({ id }))
 
 /** Open a bundled example as a new document (converted on the server, no upload needed). */
 export const loadExample = (file: string) =>
@@ -128,7 +167,7 @@ export const resolveProteins = (taxid: number, ids: string[]) =>
 
 export const sendToFlame = (req: FlameRequest) => request<FlameResponse>('/api/flame', json(req))
 
-/** Stores a co-occurrence network in NORMA or Arena3Dweb (entity types as groups / layers); returns its link. */
+/** Stores a co-occurrence network in NORMA or Arena3D (entity types as groups / layers); returns its link. */
 export const sendNetwork = (req: {
   tool: 'norma' | 'arena3d'
   name: string

@@ -114,3 +114,17 @@ def test_not_found_and_bad_ids(tmp_path):
         mock.get(f"{EPMC}/search").mock(return_value=httpx.Response(200, json={"resultList": {"result": []}}))
         assert c.post("/api/documents/literature", json={"id": "999999"}).status_code == 404
         assert c.post("/api/documents/literature", json={"id": "nonsense"}).status_code == 422
+
+
+def test_preview_before_adding(tmp_path):
+    with _client(tmp_path) as c, mock_upstream() as mock:
+        route = mock.get(f"{EPMC}/search").mock(return_value=httpx.Response(200, json={"resultList": {"result": [RECORD]}}))
+        r = c.post("/api/literature/preview", json={"id": "PMC999"})
+        assert r.status_code == 200, r.text
+        a = r.json()
+        assert (a["id"], a["pmid"], a["title"], a["journal"], a["year"]) == ("PMC999", "123", "TP53 and BRCA1 in DNA repair.", "J Test", "2020")
+        assert a["abstract"] == "We studied TP53 and BRCA1." and a["openAccess"] is True
+        assert route.calls[0].request.url.params["query"] == "PMCID:PMC999"
+        mock.get(f"{EPMC}/search").mock(return_value=httpx.Response(200, json={"resultList": {"result": []}}))
+        assert c.post("/api/literature/preview", json={"id": "PMC1"}).status_code == 404
+        assert c.post("/api/literature/preview", json={"id": "TP53 cancer"}).status_code == 422

@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
+import { useModal } from './useModal'
 import type { Organism } from '../types'
 import { organismName } from './docState'
 import OrganismSelect from './OrganismSelect'
@@ -32,15 +33,8 @@ export default function OrganismDialog({ request, organisms, onConfirm, onCancel
   const box = useRef<HTMLDivElement>(null)
   const many = request.items.length > 1
 
-  useEffect(() => {
-    // Focus the dialog so that keyboard users start inside it; Escape cancels.
-    box.current?.querySelector<HTMLElement>('input, button')?.focus()
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCancel()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onCancel])
+  // Focus inside the dialog, Tab kept in it, Escape cancels (only this dialog when it opened over another one).
+  useModal(box, onCancel, 'input, button')
 
   const confirm = () => {
     const choice: Record<string, number> = {}
@@ -53,18 +47,20 @@ export default function OrganismDialog({ request, organisms, onConfirm, onCancel
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
-      <div className="modal organism-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} ref={box}>
+      <div className={`modal organism-dialog${many && individually ? ' is-wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby={titleId} ref={box}>
         <h2 id={titleId}>{request.mode === 'add' ? 'Which organism are these documents about?' : 'Change the organism'}</h2>
         <p className="modal-lead">
           Genes and proteins are recognised for the chosen organism (as in EXTRACT); chemicals, diseases, tissues and
           the other entity types do not depend on it. {request.mode === 'change' && 'The document is annotated again.'}
         </p>
-        {request.mode === 'add' && (
-          <ul className="organism-dialog-files">
-            {request.items.slice(0, 6).map((it) => (
-              <li key={it.key}>{it.name}</li>
+        {/* With a choice per document, the rows below already list the documents. */}
+        {request.mode === 'add' && !(many && individually) && (
+          <ul className={`organism-dialog-files${request.items.length > 6 ? ' is-long' : ''}`} aria-label={`${request.items.length} documents`}>
+            {request.items.map((it) => (
+              <li key={it.key} title={it.name}>
+                {it.name}
+              </li>
             ))}
-            {request.items.length > 6 && <li className="muted">and {request.items.length - 6} more</li>}
           </ul>
         )}
         <OrganismSelect

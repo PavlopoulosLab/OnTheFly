@@ -10,13 +10,15 @@ interface DocumentTabsProps {
   addOpen?: boolean
   /** Shows the "Add documents" view. */
   onAdd?: () => void
+  /** Closes a document (the app asks "Are you sure?" first). */
+  onClose?: (docId: string) => void
 }
 
 export const tabId = (docId: string) => `doc-tab-${docId}`
 export const panelId = (docId: string) => `doc-panel-${docId}`
 
 /** One tab per document (ARIA tabs pattern: arrow keys, Home and End move between tabs). */
-export default function DocumentTabs({ docs, activeDocId, onActivate, addOpen = false, onAdd }: DocumentTabsProps) {
+export default function DocumentTabs({ docs, activeDocId, onActivate, addOpen = false, onAdd, onClose }: DocumentTabsProps) {
   const onKeyDown = (e: KeyboardEvent) => {
     const i = docs.findIndex((d) => d.info.id === activeDocId)
     let next = -1
@@ -24,6 +26,11 @@ export default function DocumentTabs({ docs, activeDocId, onActivate, addOpen = 
     else if (e.key === 'ArrowLeft') next = (i - 1 + docs.length) % docs.length
     else if (e.key === 'Home') next = 0
     else if (e.key === 'End') next = docs.length - 1
+    if ((e.key === 'Delete' || e.key === 'Backspace') && onClose && i >= 0) {
+      e.preventDefault()
+      onClose(docs[i].info.id)
+      return
+    }
     if (next < 0) return
     e.preventDefault()
     const id = docs[next].info.id
@@ -38,8 +45,8 @@ export default function DocumentTabs({ docs, activeDocId, onActivate, addOpen = 
       {docs.map((doc) => {
         const active = !addOpen && doc.info.id === activeDocId
         return (
+          <span key={doc.info.id} className={`doc-tab-wrap${active ? ' is-active' : ''}`}>
           <button
-            key={doc.info.id}
             id={tabId(doc.info.id)}
             type="button"
             role="tab"
@@ -53,6 +60,22 @@ export default function DocumentTabs({ docs, activeDocId, onActivate, addOpen = 
             <span className={`status-dot status-${doc.status}`} aria-hidden="true" />
             <span className="doc-tab-name">{doc.info.name}</span>
           </button>
+            {onClose && (
+              // Mouse shortcut only (kept out of the tab list's keyboard order and of screen readers, which the
+              // tabs pattern requires): keyboard users press Delete on the tab, or use the document list.
+              <button
+                type="button"
+                className="doc-tab-close"
+                tabIndex={-1}
+                aria-hidden="true"
+                onClick={() => onClose(doc.info.id)}
+                aria-label={`Close ${doc.info.name}`}
+                title="Close this document"
+              >
+                ×
+              </button>
+            )}
+          </span>
         )
       })}
     </div>

@@ -1,5 +1,5 @@
-// "Open in NORMA" / "Open in Arena3Dweb": sends the network on screen (entity types as NORMA groups and
-// Arena3Dweb layers) through the OnTheFly server and opens the viewer's link in a new tab.
+// "Open in NORMA" / "Open in Arena3D": sends the network on screen (entity types as NORMA groups and
+// Arena3D layers) through the OnTheFly server and opens the viewer's link in a new tab.
 import { useState } from 'react'
 import { ApiError, sendNetwork } from '../api'
 import { asset } from '../components/Header'
@@ -17,7 +17,7 @@ const TOOLS: { tool: Tool; label: string; logo: string; what: string; keep: stri
   },
   {
     tool: 'arena3d',
-    label: 'Arena3Dweb',
+    label: 'Arena3D',
     logo: 'arena3d-logo.png',
     what: 'entity types as layers of a 3D multilayer network',
     keep: 'the link works for 1 hour',
@@ -84,7 +84,7 @@ export default function ViewerLinks({ network, name, weightLabel }: { network: E
           {busy === t.tool && <span className="spinner" aria-hidden="true" />}
         </button>
       ))}
-      <span className="st-sub">entity types become NORMA groups and Arena3Dweb layers</span>
+      <span className="st-sub">entity types become NORMA groups and Arena3D layers</span>
       {error && (
         <p className="notice notice-error" role="alert">
           {error}

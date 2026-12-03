@@ -1,4 +1,4 @@
-"""Sending co-occurrence networks to NORMA and Arena3Dweb."""
+"""Sending co-occurrence networks to NORMA and Arena3D."""
 
 from __future__ import annotations
 

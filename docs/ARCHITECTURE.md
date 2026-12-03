@@ -135,6 +135,8 @@ All JSON; errors are `{"detail": "<human readable message>"}` with a 4xx/5xx sta
 | `POST /api/network/known` | `{taxid, pairs[{a:{type,id}, b:{type,id}}]}` (≤ 2 MB) | `{results[{checked, known, sources[{db, channel, score, evidence, source, url}]}], notes[]}` in input order: STRING `/api/json/network` (gene–gene, score ≥ 400, one call), JensenLab `Knowledge`/`Experiments` (gene–disease, gene–tissue; chemical–gene and chemical–disease in `Knowledge`), ≤ 80 look-ups per request, cached 24 h (`known.py`) |
 | `POST /api/genes/map` | `{taxid, ids[≤ 5,000], ortholog_taxid?}` | `{organism, ortholog_organism, genes{ensp: {entrez[], uniprot[], hgnc[], symbol, description, orthologs[{gene, symbol}]}}}`: g:Profiler g:Convert (ENTREZGENE_ACC, UNIPROTSWISSPROT_ACC, HGNC_ACC, ENTREZGENE) and g:Orth; taxid → organism from `organisms_list` (cached); 422 unsupported organism, 502/504 upstream errors (`genemap.py`) |
 | `POST /api/documents/{id}/annotated-pdf` | `{annotations[{page, quads[[8 numbers]], color, title, contents}]}` (≤ 32 MB, ≤ 50,000 annotations) | `application/pdf` attachment: the worker (`annotate-pdf`, `pdf_annotate.py`) adds `/Highlight` annotations with QuadPoints computed in the browser from pdf.js text items (`viewer/pdfHighlights.ts`) |
+| `POST /api/literature/search` | `{db: "pubmed" \| "pmc", term (≤ 1,000), start (≤ 990)}` | `{db, count, start, translation, results[{id, pmid, pmcid, doi, title, authors, journal, year}]}`: NCBI esearch (relevance) + esummary, 10 per page, requests spaced for NCBI's rate limit (`entrez.py`) |
+| `POST /api/literature/preview` | `{"id": str}` | `{id, pmid, pmcid, doi, title, authors, journal, year, abstract (≤ 1,500 characters), openAccess, source}` from one Europe PMC search; 404 not found, 422 bad id (`literature.preview_article`) |
 | `POST /api/documents/literature` | `{"id": str}` (PubMed ID, PMC ID, DOI or article link) | `DocumentInfo` (201): Europe PMC full text (JATS → text: title, abstract, sections, captions; no references) when open access, else title and abstract with a warning; 404 not found, 422 bad id, 502/504 Europe PMC errors (`literature.py`) |
 | `GET /api/documents/{id}/pdf` | – | `application/pdf` |
 | `DELETE /api/documents/{id}` | – | 204 |
@@ -175,6 +177,8 @@ directory, with a timeout (`ONTHEFLY_CONVERT_TIMEOUT_S`, default 120).
 | `ARENA3D_URL` | `https://www.arena3d.org` (`POST /api/open`; layers = entity types; links last 1 h) |
 | `EUROPEPMC_URL` | `https://www.ebi.ac.uk/europepmc/webservices/rest` (articles by PubMed ID, PMC ID or DOI; responses ≤ 30 MB, 45 s timeout) |
 | `JENSENLAB_API_URL` | `https://api.jensenlab.org` (DISEASES/TISSUES/knowledge look-ups for known associations) |
+| `ENTREZ_URL` | `https://eutils.ncbi.nlm.nih.gov/entrez/eutils` (PubMed / PMC search) |
+| `NCBI_API_KEY` | – (optional) |
 | `GPROFILER_URL` | `https://biit.cs.ut.ee/gprofiler` (g:Convert, g:Orth) |
 | `FLAME_PUBLIC_URL` | – (public Flame address when `FLAME_URL` is internal; workspace links must point to one of the two) |
 | `SOFFICE_BIN`, `GS_BIN` | `soffice`, `gs` |

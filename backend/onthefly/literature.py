@@ -233,5 +233,61 @@ async def fetch_article(base_url: str, raw_id: str) -> Article:
             )
     except httpx.TimeoutException as exc:
         raise LiteratureError(504, "Europe PMC did not answer in time. Please try again.") from exc
-    except httpx.TransportError as exc:
+    except httpx.HTTPError as exc:  # connection, protocol, decoding or redirect errors
         raise LiteratureError(502, "Europe PMC could not be reached. Please try again later.") from exc
+
+
+# ------------------------------------------------------------------------------------------ preview
+
+PREVIEW_CHARS = 1500
+
+
+def _preview(r: dict) -> dict | None:
+    pmid, pmcid, doi = r.get("pmid") or "", r.get("pmcid") or "", r.get("doi") or ""
+    ident = pmcid or pmid or doi
+    if not ident:
+        return None  # nothing OnTheFly could fetch the article by
+    abstract = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", r.get("abstractText") or "")).strip()
+    authors = (r.get("authorString") or "").strip()
+    if len(authors) > 200:
+        authors = authors[:199].rstrip(", ") + "…"
+    return {
+        "id": ident,
+        "pmid": pmid or None,
+        "pmcid": pmcid or None,
+        "doi": doi or None,
+        "title": re.sub(r"<[^>]+>", "", r.get("title") or "").strip() or "(untitled)",
+        "authors": authors,
+        "journal": _journal(r),
+        "year": _year(r),
+        "abstract": abstract[:PREVIEW_CHARS] + ("…" if len(abstract) > PREVIEW_CHARS else ""),
+        "openAccess": bool(pmcid) and (r.get("isOpenAccess") == "Y" or r.get("inEPMC") == "Y"),
+        "source": r.get("source") or "",
+    }
+
+
+async def preview_article(base_url: str, raw_id: str) -> dict:
+    """Title, authors, journal, year and abstract of one article (PubMed ID, PMC ID, DOI or link), before adding it."""
+    kind, value = parse_identifier(raw_id)
+    headers = {"User-Agent": USER_AGENT}
+    try:
+        async with httpx.AsyncClient(timeout=TIMEOUT, headers=headers, follow_redirects=True) as client:
+            search = await _get(
+                client,
+                f"{base_url}/search",
+                {"query": search_query(kind, value), "resultType": "core", "format": "json", "pageSize": "1"},
+            )
+            if search.status_code != 200:
+                raise LiteratureError(502, f"Europe PMC returned HTTP {search.status_code}. Please try again later.")
+            try:
+                results = search.json().get("resultList", {}).get("result", []) or []
+            except (ValueError, AttributeError) as exc:
+                raise LiteratureError(502, "Europe PMC returned an unreadable answer.") from exc
+    except httpx.TimeoutException as exc:
+        raise LiteratureError(504, "Europe PMC did not answer in time. Please try again.") from exc
+    except httpx.HTTPError as exc:  # connection, protocol, decoding or redirect errors
+        raise LiteratureError(502, "Europe PMC could not be reached. Please try again later.") from exc
+    preview = _preview(results[0]) if results and isinstance(results[0], dict) else None
+    if preview is None:
+        raise LiteratureError(404, f"No article was found in Europe PMC for {value}.")
+    return preview

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { annotateInBatches, pageBatches } from './annotateBatches'
 import { addCustomMatches, parseTerms, termsSignature } from './customTerms'
 import * as api from './api'
+import type { ArticlePreview } from './api'
 import { DEFAULT_CATEGORIES, DEFAULT_TAXID, taggerCategories } from './categories'
 import AnnotationOptions from './components/AnnotationOptions'
 import DocumentList, { type PendingUpload } from './components/DocumentList'
@@ -32,6 +33,7 @@ import {
 } from './components/sheets'
 import ViewTabs, { VIEW_PANEL_ID, VIEW_TAB_ID, type MainView } from './components/ViewTabs'
 import AddDocuments from './components/AddDocuments'
+import ConfirmDialog, { type ConfirmRequest } from './components/ConfirmDialog'
 import {
   countsByCategory,
   emptyAnnotation,
@@ -92,7 +94,11 @@ type QueuedUpload = {
   makeActive: boolean
   /** Organism chosen for the document when it was added. */
   organism: number
-} & ({ file: File; example?: undefined } | { example: string; file?: undefined })
+} & (
+  | { file: File; example?: undefined; article?: undefined }
+  | { example: string; file?: undefined; article?: undefined }
+  | { article: string; file?: undefined; example?: undefined }
+)
 
 export default function App() {
   const route = useHashRoute()
@@ -420,7 +426,9 @@ export default function App() {
               setUpload(job.localId, { sent: f })
             }
           })
-        : api.loadExample(job.example)
+        : job.article
+          ? api.fetchLiterature(job.article, ctrl.signal)
+          : api.loadExample(job.example as string)
       created
         .then(
           (info) => {
@@ -505,16 +513,35 @@ export default function App() {
   }
 
   /** An article from Europe PMC (asks the organism first, like every new document). */
-  const addLiterature = async (id: string): Promise<boolean> => {
+  /** Adds articles chosen from the literature previews: asks their organism, then fetches them (queued). */
+  const addArticles = async (articles: ArticlePreview[]): Promise<boolean> => {
     if (!config) throw new Error('The server is not reachable yet.')
-    if (occupied() >= config.maxFiles) {
+    const room = config.maxFiles - occupied()
+    if (room <= 0) {
       throw new Error(`At most ${config.maxFiles} documents can be loaded at a time. Remove a document to make room.`)
     }
-    const choice = await askOrganism([{ key: 'article', name: id }], 'add', settingsRef.current.taxid)
+    const picked = articles.slice(0, room)
+    const short = (a: ArticlePreview) => {
+      const t = a.title.length > 90 ? `${a.title.slice(0, 89).trimEnd()}…` : a.title
+      return `${t}${a.year ? ` (${a.year})` : ''}`
+    }
+    const keyed = picked.map((a) => ({ a, key: `article-${++sequence.current}` }))
+    const choice = await askOrganism(keyed.map(({ a, key }) => ({ key, name: short(a) })), 'add', settingsRef.current.taxid)
     if (!choice) return false
-    setTaxid(choice.article)
-    const info = await api.fetchLiterature(id)
-    addDocument(info, true, choice.article)
+    setTaxid(choice[keyed[0].key])
+    const pending: PendingUpload[] = keyed.map(({ a }) => ({
+      localId: `upload-${++sequence.current}`,
+      name: short(a),
+      size: 0,
+      status: 'queued',
+      kind: 'article',
+    }))
+    keyed.forEach(({ a, key }, i) =>
+      uploadQueue.current.push({ localId: pending[i].localId, article: a.id, makeActive: i === 0, organism: choice[key] }),
+    )
+    uploadsRef.current = [...uploadsRef.current, ...pending]
+    setUploads((prev) => [...prev, ...pending])
+    pumpUploads()
     return true
   }
 
@@ -761,6 +788,40 @@ export default function App() {
     void runAnnotation(copy.info.id, doc.pageTexts)
   }
 
+  // ---- yes/no questions (closing a document) ----
+  const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null)
+  const askConfirm = (r: Omit<ConfirmRequest, 'resolve'>) =>
+    new Promise<boolean>((resolve) =>
+      setConfirmRequest((prev) => {
+        prev?.resolve(false) // a newer question replaces an unanswered one: that one is answered No
+        return { ...r, resolve }
+      }),
+    )
+  const answerConfirm = useCallback(
+    (yes: boolean) =>
+      setConfirmRequest((cur) => {
+        cur?.resolve(yes)
+        return null
+      }),
+    [],
+  )
+  /** Closes a document's tab after "Are you sure?": its annotations are discarded and the server copy deleted. */
+  const closeDocument = async (docId: string) => {
+    const doc = docsRef.current.find((d) => d.info.id === docId)
+    if (!doc) return
+    // The question is not part of the full-screen area.
+    if (fullscreenElement()) await document.exitFullscreen?.().catch(() => undefined)
+    const yes = await askConfirm({
+      title: 'Close this document?',
+      message: `“${doc.info.name}” and its annotations will be removed from OnTheFly${
+        doc.annotation ? ' (save a session first if you want to keep them)' : ''
+      }. This cannot be undone.`,
+      yes: 'Yes, close it',
+      no: 'No, keep it',
+    })
+    if (yes) removeDocument(docId)
+  }
+
   const removeDocument = (docId: string) => {
     annotationControllers.current.get(docId)?.abort()
     annotationControllers.current.delete(docId)
@@ -905,7 +966,7 @@ export default function App() {
                 uploads={uploads}
                 activeDocId={showAdd ? null : activeDocId}
                 onActivate={activateDoc}
-                onRemove={removeDocument}
+                onRemove={(id) => void closeDocument(id)}
                 onRetry={retryDoc}
                 onCancelUpload={cancelUpload}
                 organismLabel={(d) => organismName(organisms, organismOf(d, settings))}
@@ -960,17 +1021,24 @@ export default function App() {
           />
 
           <section className="viewer-panel" aria-label="Document and entities" ref={viewerPanelRef}>
-            {showAdd ? (
-              <>
-                {docs.length > 0 && (
-                  <DocumentTabs docs={docs} activeDocId={activeDocId} onActivate={activateDoc} addOpen onAdd={() => setAddOpen(true)} />
-                )}
+            {docs.length > 0 && (
+              <DocumentTabs
+                docs={docs}
+                activeDocId={activeDocId}
+                onActivate={activateDoc}
+                addOpen={showAdd}
+                onAdd={() => setAddOpen(true)}
+                onClose={(id) => void closeDocument(id)}
+              />
+            )}
+            {/* Both stay mounted: what was typed in the cards, and the open documents, survive switching. */}
+            <div className="add-wrap" hidden={!showAdd}>
                 <AddDocuments
                   config={config}
                   count={occupiedCount}
                   onFiles={startUploads}
                   onAddText={addText}
-                  onFetchLiterature={addLiterature}
+                  onAddArticles={addArticles}
                   onOpenSession={(f) => void openSession(f)}
                   examples={examples}
                   examplesError={examplesError}
@@ -980,10 +1048,9 @@ export default function App() {
                   busy={uploads.some((u) => u.status !== 'error')}
                   onClose={docs.length > 0 ? () => setAddOpen(false) : undefined}
                 />
-              </>
-            ) : (
-              <>
-                <DocumentTabs docs={docs} activeDocId={activeDocId} onActivate={activateDoc} onAdd={() => setAddOpen(true)} />
+            </div>
+            {docs.length > 0 && (
+              <div className="docs-wrap" hidden={showAdd}>
                 {activeDoc && (
                   <SheetTabs
                     info={activeDoc.info}
@@ -1131,7 +1198,7 @@ export default function App() {
                     )}
                   </div>
                 </div>
-              </>
+              </div>
             )}
           </section>
         </div>
@@ -1145,6 +1212,7 @@ export default function App() {
       </main>
 
       {route !== 'annotate' && <Footer version={config?.version} />}
+      {confirmRequest && <ConfirmDialog request={confirmRequest} onAnswer={answerConfirm} />}
       {organismRequests[0] && (
         <OrganismDialog
           key={organismRequests[0].items.map((i) => i.key).join('|')}

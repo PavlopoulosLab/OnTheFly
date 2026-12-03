@@ -18,8 +18,9 @@ document, or of many documents together, to [Flame 3.0](https://flame-enrich.org
 - **Upload, paste or try an example**: PDF, Office documents, spreadsheets, flat text, images, PostScript and XML
   files, or pasted text (see [Supported formats and limits](#supported-formats-and-limits)). Thirteen
   [example files](#example-files) open with one click. The *Add documents* view shows one card per way in (PDF
-  articles, Word and OpenOffice, spreadsheets and tables, images for OCR, any file, pasted text, the literature by
-  PubMed ID, PMC ID or DOI, a saved session, examples); files can also be dropped anywhere on it. The left panel
+  articles, Word and OpenOffice, spreadsheets and tables, images for OCR, any
+  file, pasted text, the literature (a PubMed or PMC search in Entrez syntax, or one PubMed ID, PMC ID or DOI, with
+  a preview of the chosen article), a saved session, examples); files can also be dropped anywhere on it. The left panel
   is grouped by theme: *Documents*, *Annotation settings* and *Save and export*.
 - **An organism per document**: when you add files, paste text or open an example, OnTheFly first asks for the
   organism whose genes/proteins should be recognised: one for all the new documents, or one for each. Documents
@@ -83,8 +84,8 @@ document, or of many documents together, to [Flame 3.0](https://flame-enrich.org
   model). **Known or new**: links are checked against STRING (gene–gene), DISEASES and TISSUES (gene–disease,
   gene–tissue; knowledge and experiments channels) and JensenLab knowledge (drug targets and indications); known
   links show their source and score, literature-only links are drawn dashed as possibly new, and either set can be
-  shown alone. **Open in NORMA or Arena3Dweb**: one click sends the network to these viewers'
-  APIs (entity types become NORMA annotation groups and Arena3Dweb layers) and opens it in a new tab.
+  shown alone. **Open in NORMA or Arena3D**: one click sends the network to these viewers'
+  APIs (entity types become NORMA annotation groups and Arena3D layers) and opens it in a new tab.
 - **Publication-ready figures**: every chart, heatmap, word cloud, network and UpSet plot exports to PNG, JPEG, TIFF
   or SVG; the export always asks for the resolution (150–1200 dpi or custom) and writes it into the file. The
   Document view exports the current page with its highlights the same way (*Export page…*).
@@ -304,9 +305,9 @@ docker run -d --name onthefly -p 8080:8080 -v onthefly-data:/data \
   raise them on a larger machine. Optionally pin the base images in the `Dockerfile` by digest.
 - **Converters should not have outbound network access.** LibreOffice, Ghostscript and the OCR never
   need the network, but they run in the same container as the server, which must reach the JensenLab tagger, STRING,
-  Flame, Europe PMC, NORMA, Arena3Dweb, the JensenLab API and g:Profiler. Restrict the container's outbound traffic
+  Flame, Europe PMC, NORMA, Arena3D, the JensenLab API and g:Profiler. Restrict the container's outbound traffic
   (host firewall or egress proxy) to those hosts (`TAGGER_URL`, `STRING_URL`, `FLAME_URL`, `EUROPEPMC_URL`,
-  `NORMA_URL`, `ARENA3D_URL`, `JENSENLAB_API_URL`, `GPROFILER_URL`).
+  `NORMA_URL`, `ARENA3D_URL`, `JENSENLAB_API_URL`, `GPROFILER_URL`, `ENTREZ_URL`).
 - Size `ONTHEFLY_MAX_STORAGE_MB` to the disk available for the `onthefly-data` volume.
 
 ## Local development
@@ -421,9 +422,11 @@ Environment variables of the server:
 | `STRING_URL` | `https://string-db.org` | STRING (gene/protein names) |
 | `FLAME_URL` | `https://flame-enrich.org` | Flame 3.0 |
 | `NORMA_URL` | `https://normaviz.org` | NORMA network viewer (co-occurrence networks with entity types as groups) |
-| `ARENA3D_URL` | `https://www.arena3d.org` | Arena3Dweb multilayer network viewer (entity types as layers) |
+| `ARENA3D_URL` | `https://www.arena3d.org` | Arena3D multilayer network viewer (entity types as layers) |
 | `EUROPEPMC_URL` | `https://www.ebi.ac.uk/europepmc/webservices/rest` | Europe PMC REST service, for articles by PubMed ID, PMC ID or DOI |
 | `JENSENLAB_API_URL` | `https://api.jensenlab.org` | DISEASES, TISSUES and JensenLab knowledge, for known associations in co-occurrence networks |
+| `ENTREZ_URL` | `https://eutils.ncbi.nlm.nih.gov/entrez/eutils` | NCBI E-utilities, for PubMed / PMC searches |
+| `NCBI_API_KEY` | – | optional NCBI API key (10 instead of 3 requests per second to NCBI) |
 | `GPROFILER_URL` | `https://biit.cs.ut.ee/gprofiler` | g:Profiler g:Convert and g:Orth, for Entrez/UniProt/HGNC ids and orthologs |
 | `FLAME_PUBLIC_URL` | – | public address of Flame, when `FLAME_URL` is an internal address; workspace links returned by Flame must point to one of the two |
 | `SOFFICE_BIN`, `GS_BIN` | `soffice`, `gs` | converter programs |
@@ -491,10 +494,12 @@ PDFs and send one gene list per paper to Flame.
 | `GET /api/organisms` | organisms that can be tagged (and whether Flame supports them) |
 | `POST /api/documents` | upload a file (multipart field `file`); returns the document's id, PDF link and, for spreadsheets, its sheets (`sections`) |
 | `POST /api/documents/text` | create a document from text: `{"name": "...", "text": "..."}` (`Content-Type: application/json`) |
-| `POST /api/network/send` | send a network to NORMA or Arena3Dweb: `{"tool": "norma" \| "arena3d", "name", "nodes": [{"name", "group", "color", "mentions"}], "edges": [{"source", "target", "weight"}]}`; returns the viewer's link |
+| `POST /api/network/send` | send a network to NORMA or Arena3D: `{"tool": "norma" \| "arena3d", "name", "nodes": [{"name", "group", "color", "mentions"}], "edges": [{"source", "target", "weight"}]}`; returns the viewer's link |
 | `POST /api/network/known` | which links are known: `{"taxid": 9606, "pairs": [{"a": {"type", "id"}, "b": {"type", "id"}}]}`; per pair `{checked, known, sources[{db, channel, score, evidence, url}]}` from STRING, DISEASES, TISSUES and JensenLab knowledge |
 | `POST /api/genes/map` | gene ids in other databases: `{"taxid": 9606, "ids": ["ENSP00000269305"], "ortholog_taxid": 10090}`; per gene Entrez, UniProt, HGNC ids, symbol and (optionally) orthologs, from g:Profiler |
 | `POST /api/documents/{id}/annotated-pdf` | the document's PDF with highlight annotations: `{"annotations": [{"page", "quads": [[x1, y1, … x4, y4]], "color": "#rrggbb", "title", "contents"}]}` (PDF user space) |
+| `POST /api/literature/search` | PubMed or PubMed Central search in Entrez syntax: `{"db": "pubmed" \| "pmc", "term": "TP53[ti] AND MDM2[ti]", "start": 0}`; 10 results (id, PMID, PMC ID, DOI, title, authors, journal, year) |
+| `POST /api/literature/preview` | preview one article before adding it: `{"id": "PMC5476803"}`; returns title, authors, journal, year, abstract and whether the full text is open access |
 | `POST /api/documents/literature` | create a document from an article in Europe PMC: `{"id": "PMC5476803"}` (PubMed ID, PMC ID, DOI or link); full text if open access, else title and abstract |
 | `GET /api/documents/{id}/pdf` | the converted PDF |
 | `DELETE /api/documents/{id}` | delete a document |

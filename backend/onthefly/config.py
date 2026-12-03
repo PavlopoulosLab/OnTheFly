@@ -149,6 +149,9 @@ class Settings:
     # sizes (MB): they expand a lot when converted and laid out, so large ones are slow and memory-hungry.
     max_office_mb: int = 10
     max_spreadsheet_mb: int = 5
+    # NCBI E-utilities, for PubMed / PubMed Central searches (Entrez syntax); an API key raises NCBI's rate limit.
+    entrez_url: str = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
+    ncbi_api_key: str | None = None
     static_dir: Path = BACKEND_DIR.parent / "frontend" / "dist"
     examples_dir: Path = BACKEND_DIR.parent / "examples"
     # Total size of everything under storage_dir; new documents are refused (HTTP 507) beyond it.
@@ -219,6 +222,8 @@ class Settings:
             annotate_timeout_s=_env_int("ONTHEFLY_ANNOTATE_TIMEOUT_S", 120, minimum=20),
             max_office_mb=_env_int("ONTHEFLY_MAX_OFFICE_MB", 10),
             max_spreadsheet_mb=_env_int("ONTHEFLY_MAX_SPREADSHEET_MB", 5),
+            entrez_url=os.environ.get("ENTREZ_URL", "https://eutils.ncbi.nlm.nih.gov/entrez/eutils").rstrip("/"),
+            ncbi_api_key=os.environ.get("NCBI_API_KEY", "").strip() or None,
             static_dir=static_dir,
             examples_dir=examples_dir,
             max_storage_mb=_env_int("ONTHEFLY_MAX_STORAGE_MB", 10240),

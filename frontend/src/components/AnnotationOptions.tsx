@@ -1,6 +1,8 @@
+import { useCallback, useState } from 'react'
 import type { CategoryKey, Organism } from '../types'
 import CategoryOptions from './CategoryOptions'
 import OrganismSelect from './OrganismSelect'
+import TextEditorDialog, { ExpandButton } from './TextEditorDialog'
 
 interface AnnotationOptionsProps {
   organisms: Organism[]
@@ -34,6 +36,9 @@ export default function AnnotationOptions({
   staleCount,
   onAnnotate,
 }: AnnotationOptionsProps) {
+  /** The large editor for the custom terms is open. */
+  const [termsOpen, setTermsOpen] = useState(false)
+  const closeTerms = useCallback(() => setTermsOpen(false), [])
   const canRun = pendingCount > 0 && categories.length > 0
   const docs = (n: number) => (n === 1 ? '1 document' : `${n} documents`)
 
@@ -62,15 +67,43 @@ export default function AnnotationOptions({
             ({customTermCount > 0 ? `${customTermCount} ${customTermCount === 1 ? 'term' : 'terms'}` : 'your own list'})
           </span>
         </summary>
-        <textarea
-          className="input"
-          rows={5}
-          value={customTermsText}
-          onChange={(e) => onCustomTermsText(e.target.value)}
-          placeholder={'One term per line, e.g.\nMyGene1\ncell senescence\n# lines starting with # are ignored'}
-          aria-label="Custom terms, one per line"
-          spellCheck={false}
-        />
+        <div className="paste-box">
+          <textarea
+            className="input"
+            rows={5}
+            value={customTermsText}
+            onChange={(e) => onCustomTermsText(e.target.value)}
+            placeholder={'One term per line, e.g.\nMyGene1\ncell senescence\n# lines starting with # are ignored'}
+            aria-label="Custom terms, one per line"
+            spellCheck={false}
+          />
+          <ExpandButton onClick={() => setTermsOpen(true)} label="Open a large editor for the custom terms" />
+        </div>
+        <button type="button" className="btn btn-link" onClick={() => setTermsOpen(true)}>
+          Edit in a large editor
+        </button>
+        {termsOpen && (
+          <TextEditorDialog
+            title="Custom terms"
+            className="terms-dialog"
+            value={customTermsText}
+            onChange={onCustomTermsText}
+            onClose={closeTerms}
+            spellCheck={false}
+            placeholder={'One term per line, e.g.\nMyGene1\ncell senescence\n# lines starting with # are ignored'}
+            status={
+              <span className="terms-dialog-count">
+                {customTermCount.toLocaleString()} {customTermCount === 1 ? 'term' : 'terms'} (one per line; lines starting with # are
+                ignored). Paste a gene panel or any list; click <em>Re-annotate</em> afterwards.
+              </span>
+            }
+            actions={
+              <button type="button" className="btn btn-secondary" onClick={() => onCustomTermsText('')} disabled={!customTermsText}>
+                Clear
+              </button>
+            }
+          />
+        )}
         <p className="hint">
           Highlighted as <em>Custom term</em> (whole words, any letter case), listed in their own tab and counted in the
           statistics. Tick <em>Custom term</em> above to use them; after changing the list, click{' '}

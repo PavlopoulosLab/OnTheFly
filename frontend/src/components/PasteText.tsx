@@ -1,6 +1,7 @@
-import { useId, useMemo, useState } from 'react'
+import { useCallback, useId, useMemo, useState } from 'react'
 import type { AppConfig } from '../types'
-import { errorMessage, utf8Bytes } from './files'
+import { errorMessage, formatBytes, utf8Bytes } from './files'
+import TextEditorDialog, { ExpandButton } from './TextEditorDialog'
 
 /** The example text of OnTheFly 2.0 (global.R, txt_example). */
 export const EXAMPLE_TEXT =
@@ -19,16 +20,21 @@ export default function PasteText({ config, count, onAdd }: PasteTextProps) {
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  /** The large editor (a pop-up) is open; it edits the same text. */
+  const [expanded, setExpanded] = useState(false)
+  const close = useCallback(() => setExpanded(false), [])
 
   const full = !!config && count >= config.maxFiles
   const bytes = useMemo(() => utf8Bytes(text), [text])
   const tooLarge = !!config && bytes > config.maxFileMB * 1024 * 1024
+  const words = useMemo(() => (text.trim() ? text.trim().split(/\s+/).length : 0), [text])
 
   const submit = async () => {
     if (!text.trim() || !config) return
     setBusy(true)
     setError(null)
     try {
+      setExpanded(false)
       if (await onAdd(text, name.trim() || undefined)) {
         setText('')
         setName('')
@@ -40,39 +46,45 @@ export default function PasteText({ config, count, onAdd }: PasteTextProps) {
     }
   }
 
+  const canAdd = !!config && !busy && !full && !tooLarge && !!text.trim()
+  const nameInput = (
+    <input
+      type="text"
+      className="input input-sm"
+      value={name}
+      onChange={(e) => setName(e.target.value)}
+      placeholder="Name (optional)"
+      aria-label="Name of the pasted text (optional)"
+      maxLength={120}
+    />
+  )
+
   return (
     <div className="paste">
       <label htmlFor={textId} className="field-label">
         Paste text
       </label>
-      <textarea
-        id={textId}
-        className="textarea"
-        rows={5}
-        value={text}
-        placeholder="Write or paste a text here, or load the example."
-        onChange={(e) => setText(e.target.value)}
-        aria-invalid={tooLarge || undefined}
-      />
-      <input
-        type="text"
-        className="input input-sm"
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-        placeholder="Name (optional)"
-        aria-label="Name of the pasted text (optional)"
-        maxLength={120}
-      />
+      <div className="paste-box">
+        <textarea
+          id={textId}
+          className="textarea"
+          rows={5}
+          value={text}
+          placeholder="Write or paste a text here, or load the example."
+          onChange={(e) => setText(e.target.value)}
+          aria-invalid={tooLarge || undefined}
+        />
+        <ExpandButton onClick={() => setExpanded(true)} label="Open a large editor for the text" />
+      </div>
+      {nameInput}
       <div className="row gap-sm">
         <button type="button" className="btn btn-secondary" onClick={() => setText(EXAMPLE_TEXT)} disabled={busy}>
           Load example
         </button>
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={submit}
-          disabled={!config || busy || full || tooLarge || !text.trim()}
-        >
+        <button type="button" className="btn btn-secondary" onClick={() => setExpanded(true)} disabled={busy}>
+          Large editor
+        </button>
+        <button type="button" className="btn btn-primary" onClick={submit} disabled={!canAdd}>
           {busy ? 'Adding…' : 'Add text'}
         </button>
       </div>
@@ -85,6 +97,41 @@ export default function PasteText({ config, count, onAdd }: PasteTextProps) {
         <p className="notice notice-error" role="alert">
           {error}
         </p>
+      )}
+
+      {expanded && (
+        <TextEditorDialog
+          title="Paste text"
+          className="paste-dialog"
+          value={text}
+          onChange={setText}
+          onClose={close}
+          placeholder="Write or paste a text here: an abstract, a paragraph of a paper, a list of genes…"
+          status={
+            <span className="paste-dialog-count">
+              {words.toLocaleString()} word{words === 1 ? '' : 's'} · {formatBytes(bytes)}
+              {config ? ` (limit ${config.maxFileMB} MB)` : ''}
+              {tooLarge && <strong> — too large</strong>}
+            </span>
+          }
+          primary={
+            <button type="button" className="btn btn-primary" onClick={submit} disabled={!canAdd}>
+              Add text
+            </button>
+          }
+          actions={
+            <>
+              <button type="button" className="btn btn-secondary" onClick={() => setText(EXAMPLE_TEXT)} disabled={busy}>
+                Load example
+              </button>
+              <button type="button" className="btn btn-secondary" onClick={() => setText('')} disabled={busy || !text}>
+                Clear
+              </button>
+            </>
+          }
+        >
+          {nameInput}
+        </TextEditorDialog>
       )}
     </div>
   )
