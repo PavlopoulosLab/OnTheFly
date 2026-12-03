@@ -377,3 +377,82 @@
     animation: none;
   }
 }
+
+/* UpSet plot: compare the documents' gene sets and pick intersections to send. */
+.fl-upset {
+  margin: 0 0 12px;
+  border: 1px solid var(--border, #d9dde3);
+  border-radius: 8px;
+  background: var(--surface, #fff);
+}
+.fl-upset > summary {
+  padding: 8px 12px;
+  cursor: pointer;
+}
+.fl-upset-body {
+  display: grid;
+  gap: 8px;
+  padding: 4px 12px 12px;
+  border-top: 1px solid var(--divider, #eceef1);
+}
+.fl-upset-organism select {
+  margin-left: 6px;
+  font: inherit;
+}
+.fl-upset-modes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  font-size: 0.9rem;
+}
+.fl-upset-modes label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.fl-upset-hint {
+  margin: 0;
+  font-size: 0.85rem;
+}
+.upset-scroll {
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+.upset {
+  display: block;
+  font-family: inherit;
+}
+.upset-col {
+  cursor: pointer;
+  outline: none;
+}
+.upset-col:focus-visible > rect:first-child {
+  stroke: var(--focus, #1a73e8);
+  stroke-width: 2;
+}
+.fl-intersections {
+  border-color: var(--accent, #1f6feb);
+}
+.fl-remove {
+  margin-left: 4px;
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  color: var(--muted, #5f6b7a);
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.fl-remove:hover {
+  color: var(--error, #b42318);
+}
+
+.fl-ocr-tag {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--warn-bg, #fff4d6);
+  color: var(--warn, #8a5a00);
+  font-size: 0.72rem;
+  font-weight: 700;
+}

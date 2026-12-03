@@ -1,12 +1,13 @@
-// Panel that sends the selected genes/proteins to Flame 3.0, which performs the functional enrichment.
-// The user ticks any number of annotated documents and worksheets; all lists go to Flame in ONE request,
-// so Flame opens ONE workspace holding all of them.
+// Panel that sends genes/proteins to Flame 3.0, which performs the functional enrichment.
+// The user ticks any number of annotated documents and worksheets, and can add intersections picked in an
+// UpSet plot (genes shared by, or unique to, documents); all lists go to Flame in ONE request, so Flame opens
+// ONE workspace holding all of them.
 
 import { useEffect, useMemo, useState } from 'react'
 import { ApiError, sendToFlame } from '../api'
 import type { AppConfig, FlameResponse, LoadedDocument, Organism, ProteinInfo, RefKey } from '../types'
 import { parseRefKey } from '../types'
-import type { FlamePlan, FlameTarget, GeneSource, ListMode, TargetDocument } from './lists'
+import type { ExtraList, FlamePlan, FlameTarget, GeneSource, ListMode, TargetDocument } from './lists'
 import {
   FLAME_MAX_IDS_PER_LIST,
   FLAME_MAX_LISTS,
@@ -18,8 +19,19 @@ import {
   groupByOrganism,
   planFlameLists,
 } from './lists'
+import { ocrKind } from '../components/OcrNotice'
 import './flame.css'
 import { FLAME_LOGO, writeWaitingPage } from './shared'
+import {
+  computeIntersections,
+  describeIntersection,
+  intersectionName,
+  type IntersectionMode,
+} from './upset'
+import UpsetPlot from './UpsetPlot'
+
+/** Columns shown in the UpSet plot before "Show all". */
+const UPSET_COLUMNS = 30
 
 export interface SendToFlameProps {
   docs: LoadedDocument[]
@@ -53,7 +65,7 @@ interface Blocker {
 function blockerOf(plan: FlamePlan, source: GeneSource, anyGeneSelected: boolean, organisms: Organism[]): Blocker | null {
   if (source === 'selected' && !anyGeneSelected)
     return { kind: 'hint', text: 'Select genes/proteins in the entity table first, or choose “All recognised genes”.' }
-  if (plan.ticked.length === 0)
+  if (plan.ticked.length === 0 && plan.extras.length === 0)
     return {
       kind: 'hint',
       text: source === 'selected' ? 'Tick at least one document or sheet that contains selected genes.' : 'Tick at least one document or sheet.',
@@ -105,6 +117,12 @@ export default function SendToFlame({ docs, selected, proteinInfo, organisms, co
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<FlameResponse | null>(null)
+  /** UpSet plot: what a column counts, its organism (when documents have several), the picked columns. */
+  const [upsetMode, setUpsetMode] = useState<IntersectionMode>('exact')
+  const [upsetTaxidChoice, setUpsetTaxidChoice] = useState<number | null>(null)
+  const [chosen, setChosen] = useState<string[]>([])
+  const [extraTicks, setExtraTicks] = useState<Record<string, boolean>>({})
+  const [upsetLimit, setUpsetLimit] = useState(UPSET_COLUMNS)
   /** Explanation shown when a click cannot tick anything (e.g. a document without genes to send). */
   const [notice, setNotice] = useState<string | null>(null)
   useEffect(() => {
@@ -129,16 +147,54 @@ export default function SendToFlame({ docs, selected, proteinInfo, organisms, co
     () => new Set(targets.filter((t) => (ticks[t.id] ?? t.taxid === defaultTaxid) && (counts.get(t.id)?.length ?? 0) > 0).map((t) => t.id)),
     [targets, ticks, defaultTaxid, counts],
   )
+  // ---- UpSet plot: one set per document/sheet of one organism that has genes to send
+  const upsetTaxid = upsetTaxidChoice ?? defaultTaxid
+  const upsetSets = useMemo(
+    () =>
+      targets
+        .filter((t) => t.taxid === upsetTaxid && (counts.get(t.id)?.length ?? 0) > 0)
+        .map((t) => ({ id: t.id, name: t.name, genes: counts.get(t.id)! })),
+    [targets, counts, upsetTaxid],
+  )
+  const intersections = useMemo(
+    () => (upsetSets.length >= 2 ? computeIntersections(upsetSets, upsetMode) : []),
+    [upsetSets, upsetMode],
+  )
+  const setNames = useMemo(() => new Map(upsetSets.map((x) => [x.id, x.name])), [upsetSets])
+  const targetById = useMemo(() => new Map(targets.map((t) => [t.id, t])), [targets])
+  /** Picked columns that still exist, as lists to send. */
+  const extraLists = useMemo(() => {
+    const byKey = new Map(intersections.map((c) => [c.key, c]))
+    return chosen.flatMap((key) => {
+      const c = byKey.get(key)
+      if (!c || upsetTaxid === undefined) return []
+      const list: ExtraList & { key: string } = {
+        key,
+        id: `x:${key}`,
+        name: intersectionName(c.members, setNames, upsetMode),
+        genes: c.genes,
+        taxid: upsetTaxid,
+        members: c.members.map((id) => targetById.get(id)!).filter(Boolean),
+      }
+      return [list]
+    })
+  }, [chosen, intersections, setNames, upsetMode, upsetTaxid, targetById])
+  const tickedExtras = useMemo(() => extraLists.filter((x) => extraTicks[x.key] ?? true), [extraLists, extraTicks])
+  const toggleColumn = (key: string) => {
+    setNotice(null)
+    setChosen((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]))
+  }
+
   const plan = useMemo(
-    () => planFlameLists(targets, selected, tickedIds, mode, source),
-    [targets, selected, tickedIds, mode, source],
+    () => planFlameLists(targets, selected, tickedIds, mode, source, tickedExtras),
+    [targets, selected, tickedIds, mode, source, tickedExtras],
   )
   const requestLists = useMemo(() => flameRequestLists(plan), [plan])
 
   // A different selection, set of ticked documents/sheets or list mode makes the previous result out of date.
   const signature = useMemo(
-    () => JSON.stringify([mode, source, plan.taxid ?? null, [...tickedIds], requestLists]),
-    [mode, source, plan.taxid, tickedIds, requestLists],
+    () => JSON.stringify([mode, source, upsetMode, plan.taxid ?? null, [...tickedIds], requestLists]),
+    [mode, source, upsetMode, plan.taxid, tickedIds, requestLists],
   )
   useEffect(() => {
     setResult(null)
@@ -267,6 +323,11 @@ export default function SendToFlame({ docs, selected, proteinInfo, organisms, co
             }}
           />
           <span className="fl-target-name">{label}</span>
+          {ocrKind(t.doc.info) && (
+            <span className="fl-ocr-tag" title="Text read by OCR (image recognition): some genes may be misread or missing">
+              OCR
+            </span>
+          )}
           {countBadge(genes.length)}
         </label>
         {namesPreview(genes)}
@@ -364,6 +425,69 @@ export default function SendToFlame({ docs, selected, proteinInfo, organisms, co
         </label>
       </fieldset>
 
+      {upsetSets.length >= 2 && (
+        <details className="fl-upset" open>
+          <summary>
+            <strong>Compare documents</strong>{' '}
+            <span className="fl-muted">
+              UpSet plot of the {geneWord} genes: pick the genes shared by, or unique to, documents and send them as lists
+            </span>
+          </summary>
+          <div className="fl-upset-body">
+            {multiOrganism && (
+              <label className="fl-upset-organism">
+                Organism{' '}
+                <select
+                  value={upsetTaxid}
+                  onChange={(e) => {
+                    setUpsetTaxidChoice(Number(e.target.value))
+                    setChosen([])
+                  }}
+                >
+                  {groups.map((g) => (
+                    <option key={g.taxid} value={g.taxid}>
+                      {organismLabel(g.taxid, organisms)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <div className="fl-upset-modes" role="radiogroup" aria-label="What a column counts">
+              <span>Each column counts the genes found in</span>
+              <label>
+                <input type="radio" name="fl-upset-mode" checked={upsetMode === 'exact'} onChange={() => setUpsetMode('exact')} />
+                exactly these documents <span className="fl-muted">(and in no other)</span>
+              </label>
+              <label>
+                <input type="radio" name="fl-upset-mode" checked={upsetMode === 'atLeast'} onChange={() => setUpsetMode('atLeast')} />
+                at least these documents <span className="fl-muted">(whatever else they are in)</span>
+              </label>
+            </div>
+            <p className="fl-muted fl-upset-hint">
+              Click a column to add its genes as a list to send (below); click it again to remove it.
+            </p>
+            <UpsetPlot
+              rows={upsetSets.map((x) => ({ id: x.id, name: x.name, size: x.genes.length }))}
+              columns={intersections.slice(0, upsetLimit).map((c) => ({
+                key: c.key,
+                members: c.members,
+                size: c.genes.length,
+                description: describeIntersection(c.members, setNames, upsetSets.length, upsetMode),
+                preview:
+                  c.genes.slice(0, 12).map(nameOf).join(', ') + (c.genes.length > 12 ? `, +${c.genes.length - 12} more` : ''),
+              }))}
+              selected={new Set(chosen)}
+              onToggle={toggleColumn}
+            />
+            {intersections.length > upsetLimit && (
+              <button type="button" className="fl-link" onClick={() => setUpsetLimit(intersections.length)}>
+                Show all {intersections.length} combinations
+              </button>
+            )}
+          </div>
+        </details>
+      )}
+
       <fieldset className="fl-targets" disabled={sending}>
         <legend>Documents and sheets</legend>
         {notice && (
@@ -408,21 +532,70 @@ export default function SendToFlame({ docs, selected, proteinInfo, organisms, co
         })}
       </fieldset>
 
+      {extraLists.length > 0 && (
+        <fieldset className="fl-targets fl-intersections" disabled={sending}>
+          <legend>Intersections to send (from the UpSet plot)</legend>
+          <div className="fl-bulk">
+            <button type="button" className="fl-link" onClick={selectNone} title="Untick every document/sheet above">
+              Send only the intersections
+            </button>
+            <button type="button" className="fl-link" onClick={() => setChosen([])}>
+              Remove all
+            </button>
+          </div>
+          <ul className="fl-target-list">
+            {extraLists.map((x) => (
+              <li key={x.key} className="fl-target">
+                <label title={x.name}>
+                  <input
+                    type="checkbox"
+                    checked={extraTicks[x.key] ?? true}
+                    aria-label={x.name}
+                    data-intersection={x.key}
+                    onChange={(e) => setExtraTicks((prev) => ({ ...prev, [x.key]: e.target.checked }))}
+                  />
+                  <span className="fl-target-name">{x.name}</span>
+                  {countBadge(x.genes.length)}
+                  <button
+                    type="button"
+                    className="fl-remove"
+                    aria-label={`Remove ${x.name}`}
+                    title="Remove this intersection"
+                    onClick={(e) => {
+                      e.preventDefault()
+                      toggleColumn(x.key)
+                    }}
+                  >
+                    ×
+                  </button>
+                </label>
+                {namesPreview(x.genes)}
+              </li>
+            ))}
+          </ul>
+        </fieldset>
+      )}
+
       <fieldset className="fl-mode" disabled={sending}>
         <legend>Gene lists</legend>
         <label>
           <input type="radio" name="fl-mode" checked={mode === 'perTarget'} onChange={() => setMode('perTarget')} />
-          One list per ticked document/sheet <span className="fl-muted">(named after it; only the {geneWord} genes found there)</span>
+          One list per ticked document/sheet{extraLists.length > 0 ? ' or intersection' : ''}{' '}
+          <span className="fl-muted">(named after it; only the {geneWord} genes found there)</span>
         </label>
         <label>
           <input type="radio" name="fl-mode" checked={mode === 'merged'} onChange={() => setMode('merged')} />
-          One merged list <span className="fl-muted">(all {geneWord} genes of the ticked documents/sheets, without duplicates)</span>
+          One merged list{' '}
+          <span className="fl-muted">
+            (all {geneWord} genes of the ticked documents/sheets{extraLists.length > 0 ? ' and intersections' : ''}, without duplicates)
+          </span>
         </label>
       </fieldset>
 
       <p className="fl-line fl-summary" aria-live="polite">
         <strong>{fmt(plan.genes.length)}</strong> {geneWord} {plan.genes.length === 1 ? 'gene/protein' : 'genes/proteins'} from{' '}
         {plural(plan.ticked.length, 'document/sheet', 'documents/sheets')}
+        {plan.extras.length > 0 && <> and {plural(plan.extras.length, 'intersection', 'intersections')}</>}
         {plan.taxid !== undefined && (
           <>
             {' '}

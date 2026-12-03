@@ -357,3 +357,16 @@ describe('short example labels on the start screen', () => {
     expect(shortExampleLabel('Example PDF 1')).toBe('Example PDF 1')
   })
 })
+
+describe('OCR warnings', () => {
+  it('recognises documents whose text comes from OCR', async () => {
+    const { ocrKind, ocrPopupNote } = await import('./OcrNotice')
+    const info = (sourceFormat: string, warnings: string[] = []) =>
+      ({ id: 'x', name: 'x', pdfUrl: '', sizeBytes: 1, sourceFormat, warnings }) as Parameters<typeof ocrKind>[0]
+    expect(ocrKind(info('image', ['OCR was used: recognition errors are possible.']))).toBe('full')
+    expect(ocrKind(info('pdf', ['OCR was used: recognition errors are possible.']))).toBe('partial')
+    expect(ocrKind(info('pdf'))).toBeNull()
+    expect(ocrPopupNote('full')).toContain('Read by OCR')
+    expect(ocrPopupNote(null)).toBeNull()
+  })
+})

@@ -1998,3 +1998,41 @@ button.doc-name:hover {
   white-space: nowrap;
   font-style: italic;
 }
+
+/* OCR warning (images, scans): always shown above the document; compact in the Entities/Statistics views. */
+.ocr-banner {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 4px 8px 0;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
+  border-radius: 6px;
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+.ocr-banner p {
+  margin: 0;
+}
+.ocr-banner strong {
+  color: inherit;
+}
+.ocr-banner-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: var(--warn);
+  color: var(--warn-bg);
+  font-weight: 800;
+  font-size: 0.75rem;
+}
+.ocr-banner-compact {
+  margin: 0;
+}

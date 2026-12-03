@@ -15,6 +15,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { TextContent } from 'pdfjs-dist/types/src/display/api'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import FullscreenButton from '../components/FullscreenButton'
+import { ocrKind, ocrPopupNote } from '../components/OcrNotice'
 import type { CategoryKey, DocumentSection, LoadedDocument, ProteinInfo, SelectionProps } from '../types'
 import EntityPopup, { type EntityPopupHandle } from './EntityPopup'
 import { MARK_SELECTOR, marksInRange, marksOfMatch } from './highlight'
@@ -832,6 +833,7 @@ export default function PdfViewer(props: PdfViewerProps) {
           candidates={annotation?.entities[popup.key] ?? []}
           proteinInfo={proteinInfo}
           mentionCount={mentionCounts.get(popup.key) ?? 0}
+          ocrNote={ocrPopupNote(ocrKind(doc.info))}
           pinned={popup.pinned}
           selected={selected}
           onSelect={onSelect}

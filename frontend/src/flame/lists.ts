@@ -209,9 +209,21 @@ export interface PlannedList extends FlameList {
   targets: FlameTarget[]
 }
 
+/** A list chosen outside the document rows, e.g. an intersection picked in the UpSet plot. */
+export interface ExtraList {
+  id: string
+  name: string
+  genes: RefKey[]
+  taxid: number
+  /** The documents/sheets it was computed from. */
+  members: FlameTarget[]
+}
+
 export interface FlamePlan {
   /** Ticked targets that hold at least one selected gene, in display order. These are sent. */
   ticked: FlameTarget[]
+  /** Ticked extra lists (intersections) that hold genes. These are sent too. */
+  extras: ExtraList[]
   /** Distinct organisms of the ticked targets; more than one means the request cannot be sent. */
   taxids: number[]
   /** The organism of the request when the ticked targets share one. */
@@ -239,14 +251,16 @@ export function planFlameLists(
   tickedIds: ReadonlySet<string>,
   mode: ListMode,
   source: GeneSource = 'selected',
+  extraLists: ExtraList[] = [],
 ): FlamePlan {
   const perTarget = targets
     .filter((t) => tickedIds.has(t.id))
     .map((t) => ({ target: t, genes: genesOfTarget(t, source, selected) }))
     .filter((x) => x.genes.length > 0)
   const ticked = perTarget.map((x) => x.target)
-  const taxids = [...new Set(ticked.map((t) => t.taxid))]
-  const genes = [...new Set(perTarget.flatMap((x) => x.genes))]
+  const extras = extraLists.filter((x) => x.genes.length > 0)
+  const taxids = [...new Set([...ticked.map((t) => t.taxid), ...extras.map((x) => x.taxid)])]
+  const genes = [...new Set([...perTarget.flatMap((x) => x.genes), ...extras.flatMap((x) => x.genes)])]
   const sent = new Set(genes)
   // Selected genes left out (only meaningful when the lists hold the selection).
   const notSent = source === 'selected' ? [...selected].filter((k) => isGene(parseRefKey(k)) && !sent.has(k)) : []
@@ -254,13 +268,18 @@ export function planFlameLists(
   const idsOf = (keys: RefKey[]) => keys.map((k) => parseRefKey(k).id)
   let lists: PlannedList[]
   if (mode === 'merged') {
-    lists = genes.length ? [{ name: MERGED_LIST_NAME, genes: idsOf(genes), targets: ticked }] : []
+    const from = [...new Set([...ticked, ...extras.flatMap((x) => x.members)])]
+    lists = genes.length ? [{ name: MERGED_LIST_NAME, genes: idsOf(genes), targets: from }] : []
   } else {
-    const names = uniqueNames(ticked.map((t) => t.name))
-    lists = perTarget.map((x, i) => ({ name: names[i], genes: idsOf(x.genes), targets: [x.target] }))
+    const names = uniqueNames([...ticked.map((t) => t.name), ...extras.map((x) => x.name)])
+    lists = [
+      ...perTarget.map((x, i) => ({ name: names[i], genes: idsOf(x.genes), targets: [x.target] })),
+      ...extras.map((x, i) => ({ name: names[perTarget.length + i], genes: idsOf(x.genes), targets: x.members })),
+    ]
   }
   return {
     ticked,
+    extras,
     taxids,
     taxid: taxids.length === 1 ? taxids[0] : undefined,
     genes,

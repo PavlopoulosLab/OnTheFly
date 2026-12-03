@@ -15,6 +15,7 @@ import Footer from './components/Footer'
 import FullscreenButton, { fullscreenElement } from './components/FullscreenButton'
 import Header, { DEFAULT_FLAME_URL } from './components/Header'
 import Legend from './components/Legend'
+import { OcrBanner } from './components/OcrNotice'
 import SidebarResizer, { useSidebarLayout } from './components/SidebarResizer'
 import PasteText from './components/PasteText'
 import SheetTabs from './components/SheetTabs'
@@ -727,6 +728,7 @@ export default function App() {
                         report={runReport([activeDoc], activeSection, organisms, config, documentViewParams(activeDoc, activeSection, visibleCategories))}
                       />
                     )}
+                    {activeDoc && <OcrBanner doc={activeDoc} />}
                     <Legend
                       categories={legendCategories}
                       visible={visibleCategories}

@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react'
 import QuickFlame from '../flame/QuickFlame'
 import RunParameters from '../params/RunParameters'
+import { OcrScopeNote } from './OcrNotice'
 import { docsInScope, runReport, scopeItem, type ParamItem } from '../params/runParams'
 import EntityTable from '../tables/EntityTable'
 import { hrefOf } from './route'
@@ -76,6 +77,7 @@ export default function EntityPanel({
         </div>
       ) : (
         <>
+          <OcrScopeNote docs={scopeDocs} />
           {scopeDocs.length > 0 && (
             <RunParameters
               view="Entities"

@@ -111,6 +111,14 @@ Combining lists from several files is a separate page, **Flame lists** in the he
 4. Click send. OnTheFly makes a single call to Flame, which creates one workspace holding all lists; Flame resolves
    the identifiers itself.
 
+**Compare documents (UpSet plot).** Above the document list, an interactive UpSet plot shows how the documents'
+gene sets overlap: one row per document/sheet (its number of genes), one column per combination of documents (its
+genes as a bar, its documents as joined dots). Columns count the genes found in **exactly** these documents (and
+in no other; the columns then split the genes without overlap) or in **at least** these documents. Click one or
+more columns (or press Enter on them) to add their genes as lists, e.g. "a ∩ b (only)" for the genes shared by
+just a and b; they appear under *Intersections to send*, each with a tick box, next to the documents. *Send only
+the intersections* unticks the documents. The same choice applies: one list each, or one merged, non-redundant list.
+
 Flame analyses one organism at a time: documents are grouped by their organism, and you send one organism's
 documents per request. Organisms that Flame does not support are marked in the organism list; their genes can be
 annotated but not sent. Flame accepts up to 10 lists and 20,000 genes per list in one request.
@@ -165,7 +173,10 @@ The Help page of the app has the full guide; in short:
   does not convert, save it as PDF and upload that.
 - **Text, XML, pasted text**: laid out on pages as is; XML is indented (large XML as plain text).
 - **Images**: read with the built-in OCR, which reads the gene labels of pathway diagrams well (see
-  [the OCR benchmark](docs/OCR_BENCHMARK.md)); scans of printed text work best at 300 dpi. Check the results.
+  [the OCR benchmark](docs/OCR_BENCHMARK.md)); scans of printed text work best at 300 dpi. Check the results:
+  documents read by OCR always show a warning above the document, in the Entities and Statistics views, in every
+  hover card and on the Flame lists page (an *OCR* tag), because their text is image recognition and words (and so
+  matches) can be misread or missed.
 - **PostScript**: converted with Ghostscript.
 
 **OCR is built in** (a Python package installed with the server). **LibreOffice** (Word, OpenOffice, RTF) and

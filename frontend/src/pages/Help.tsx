@@ -447,6 +447,13 @@ export default function Help({ config, organisms, examples }: HelpProps) {
             <strong>Tick one or many</strong> of them, or use <em>Select all</em> / <em>Select none</em>.
           </li>
           <li>
+            <strong>Compare the documents</strong> in the UpSet plot above the list (shown for two or more documents):
+            one row per document/sheet, one column per combination of documents, its bar counting the genes found in{' '}
+            <em>exactly these documents</em> (and no other) or <em>at least these documents</em>. Hover a column for
+            its genes; click one or more columns to add them as lists under <em>Intersections to send</em>, each with a
+            tick box. <em>Send only the intersections</em> unticks the documents.
+          </li>
+          <li>
             Choose the gene lists: <em>One list per ticked document/sheet</em> (each list named after its document,
             or “file › sheet”, holding only the selected genes found there) or <em>One merged list</em> (all selected
             genes of the ticked documents/sheets together, without duplicates).

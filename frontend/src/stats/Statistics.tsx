@@ -4,6 +4,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { CATEGORY_BY_KEY } from '../categories'
 import ScopeSwitch from '../components/ScopeSwitch'
+import { OcrScopeNote } from '../components/OcrNotice'
 import RunParameters from '../params/RunParameters'
 import { docsInScope, runReport, scopeItem, type ParamItem } from '../params/runParams'
 import { effectiveScope as resolveScope, type EntityScope } from '../components/sheets'
@@ -159,6 +160,7 @@ export default function Statistics({
         />
       </div>
 
+      <OcrScopeNote docs={docsInScope(eff, docs, activeDoc)} />
       <RunParameters
         view="Statistics"
         report={runReport(docsInScope(eff, docs, activeDoc), scopeSection, organisms, config, [

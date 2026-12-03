@@ -15,6 +15,8 @@ export interface EntityPopupProps extends SelectionProps {
   proteinInfo: Record<string, ProteinInfo>
   /** Number of mentions of this match key in the document. */
   mentionCount: number
+  /** Shown when the document's text comes from OCR (image recognition). */
+  ocrNote?: string | null
   pinned: boolean
   onPointerEnter: () => void
   onPointerLeave: () => void
@@ -145,6 +147,11 @@ const EntityPopup = forwardRef<EntityPopupHandle, EntityPopupProps>(function Ent
           )
         })}
       </ul>
+      {props.ocrNote && (
+        <div className="otf-popup-ocr" role="note">
+          <span aria-hidden="true">⚠</span> {props.ocrNote}
+        </div>
+      )}
       <div className="otf-popup-foot">
         {mentionCount} {mentionCount === 1 ? 'mention' : 'mentions'} in this document
       </div>

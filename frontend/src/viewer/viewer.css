@@ -444,3 +444,14 @@
   font-size: 0.75rem;
   opacity: 0.8;
 }
+
+/* OCR note in the hover card of a match in an image or scanned document. */
+.otf-popup-ocr {
+  margin: 6px 0 0;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: var(--warn-bg, #fff4d6);
+  color: var(--warn, #8a5a00);
+  font-size: 12px;
+  line-height: 1.4;
+}

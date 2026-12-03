@@ -253,6 +253,34 @@ describe('SendToFlame', () => {
     expect(container.querySelector('.fl-warn')!.textContent).toContain('custom organism (taxid 123456)')
   })
 
+  it('shows an UpSet plot whose columns become lists to send', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null)
+    sendMock.mockResolvedValue({ url: 'https://flame-enrich.org/w/x', workspace: 'x', lists: [] })
+    // a: TP53 (COX-2 is ambiguous), c: TP53 + PTGS2 → columns "only c" (PTGS2) and "a ∩ c" (TP53).
+    const c = makeDoc('c', ['TP53 PTGS2'], { TP53: 'p', PTGS2: 'x' }, { p: [TP53], x: [PTGS2] }, { name: 'three.pdf' })
+    render([a, c], new Set())
+    const columns = [...container.querySelectorAll<SVGGElement>('.upset-col')]
+    expect(columns.map((g) => g.getAttribute('aria-label'))).toEqual([
+      'Genes only in three.pdf: 1 gene',
+      'Genes in all 2 documents/sheets: 1 gene',
+    ])
+    act(() => columns[1].dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    expect(columns[1].getAttribute('aria-pressed')).toBe('true')
+    const row = container.querySelector<HTMLInputElement>('input[data-intersection]')!
+    expect(row.checked).toBe(true)
+    expect(row.closest('li')!.textContent).toContain('one ∩ three (only)')
+
+    act(() => button('Send only the intersections').click())
+    expect(sendButton().textContent).toContain('Send 1 list to Flame')
+    act(() => sendButton().click())
+    await flush()
+    expect(sendMock.mock.calls[0][0].lists).toEqual([{ name: 'one ∩ three (only)', genes: [TP53.id] }])
+
+    // "At least these documents": the single-document column now holds both of three.pdf's genes.
+    act(() => container.querySelectorAll<HTMLInputElement>('input[name=fl-upset-mode]')[1].click())
+    expect(container.querySelector('.upset-col')!.getAttribute('aria-label')).toBe('Genes in three.pdf: 2 genes')
+  })
+
   it('explains Flame’s list limit before sending', () => {
     const docs = Array.from({ length: 11 }, (_, i) => makeDoc(`d${i}`, ['TP53'], { TP53: 'p' }, { p: [TP53] }, { name: `doc${i}.pdf` }))
     render(docs, new Set([refKey(TP53)]))
