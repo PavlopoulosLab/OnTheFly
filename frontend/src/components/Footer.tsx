@@ -1,8 +1,10 @@
+import { displayVersion } from '../version'
+
 export default function Footer({ version }: { version?: string }) {
   return (
     <footer className="site-footer">
       <p>
-        OnTheFly{version ? ` ${version}` : ''} ·{' '}
+        OnTheFly{version ? ` ${displayVersion(version)}` : ''} ·{' '}
         <a href="https://www.pavlopouloslab.info/" target="_blank" rel="noopener noreferrer">
           Bioinformatics and Integrative Biology Lab
         </a>{' '}

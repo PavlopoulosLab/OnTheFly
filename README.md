@@ -574,16 +574,19 @@ If you use OnTheFly, please cite:
   Schneider R., Jensen L.J., Pafilis E., Pavlopoulos G.A. (2021)
   **OnTheFly<sup>2.0</sup>: a text-mining web application for automated biomedical entity recognition, document
   annotation, network and functional enrichment analysis.** *NAR Genomics and Bioinformatics* 3(4):lqab090.
-  doi: [10.1093/nargab/lqab090](https://doi.org/10.1093/nargab/lqab090)
+  doi: [10.1093/nargab/lqab090](https://doi.org/10.1093/nargab/lqab090) · PMID: [34632381](https://pubmed.ncbi.nlm.nih.gov/34632381/)
+* Pavlopoulos G.A., Pafilis E., Kuhn M., Hooper S.D., Schneider R. (2009) **OnTheFly: a tool for automated
+  document-based text annotation, data linking and network generation.** *Bioinformatics* 25(7):977–978.
+  doi: [10.1093/bioinformatics/btp081](https://doi.org/10.1093/bioinformatics/btp081) · PMID: [19223449](https://pubmed.ncbi.nlm.nih.gov/19223449/)
 
 If you analyse your genes with Flame, please also cite:
 
 * Karatzas E., Baltoumas F.A., Aplakidou E., Kontou P.I., Stathopoulos P., Stefanis L., Bagos P.G., Pavlopoulos G.A.
   (2023) **Flame (v2.0): advanced integration and interpretation of functional enrichment results from multiple
-  sources.** *Bioinformatics* 39(8):btad490. doi: [10.1093/bioinformatics/btad490](https://doi.org/10.1093/bioinformatics/btad490)
+  sources.** *Bioinformatics* 39(8):btad490. doi: [10.1093/bioinformatics/btad490](https://doi.org/10.1093/bioinformatics/btad490) · PMID: [37540207](https://pubmed.ncbi.nlm.nih.gov/37540207/)
 * Thanati F., Karatzas E., Baltoumas F.A., Stravopodis D.J., Eliopoulos A.G., Pavlopoulos G.A. (2021)
   **FLAME: a web tool for functional and literature enrichment analysis of multiple gene lists.**
-  *Biology* 10(7):665. doi: [10.3390/biology10070665](https://doi.org/10.3390/biology10070665)
+  *Biology* 10(7):665. doi: [10.3390/biology10070665](https://doi.org/10.3390/biology10070665) · PMID: [34356520](https://pubmed.ncbi.nlm.nih.gov/34356520/)
 
 Entity recognition is done by the JensenLab tagger (https://tagger.jensenlab.org).
 

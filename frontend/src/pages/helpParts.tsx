@@ -65,13 +65,15 @@ export function OnTheFlyCitations() {
           annotation, network and functional enrichment analysis.
         </strong>{' '}
         <em>NAR Genomics and Bioinformatics</em> 3(4):lqab090. doi:{' '}
-        <ExtLink href="https://doi.org/10.1093/nargab/lqab090">10.1093/nargab/lqab090</ExtLink>
+        <ExtLink href="https://doi.org/10.1093/nargab/lqab090">10.1093/nargab/lqab090</ExtLink> · PMID:{' '}
+        <ExtLink href="https://pubmed.ncbi.nlm.nih.gov/34632381/">34632381</ExtLink>
       </li>
       <li>
         Pavlopoulos G.A., Pafilis E., Kuhn M., Hooper S.D., Schneider R. (2009){' '}
         <strong>OnTheFly: a tool for automated document-based text annotation, data linking and network generation.</strong>{' '}
         <em>Bioinformatics</em> 25(7):977–978. doi:{' '}
-        <ExtLink href="https://doi.org/10.1093/bioinformatics/btp081">10.1093/bioinformatics/btp081</ExtLink>
+        <ExtLink href="https://doi.org/10.1093/bioinformatics/btp081">10.1093/bioinformatics/btp081</ExtLink> · PMID:{' '}
+        <ExtLink href="https://pubmed.ncbi.nlm.nih.gov/19223449/">19223449</ExtLink>
       </li>
     </ul>
   )
@@ -87,13 +89,15 @@ export function FlameCitations() {
           Flame (v2.0): advanced integration and interpretation of functional enrichment results from multiple sources.
         </strong>{' '}
         <em>Bioinformatics</em> 39(8):btad490. doi:{' '}
-        <ExtLink href="https://doi.org/10.1093/bioinformatics/btad490">10.1093/bioinformatics/btad490</ExtLink>
+        <ExtLink href="https://doi.org/10.1093/bioinformatics/btad490">10.1093/bioinformatics/btad490</ExtLink> · PMID:{' '}
+        <ExtLink href="https://pubmed.ncbi.nlm.nih.gov/37540207/">37540207</ExtLink>
       </li>
       <li>
         Thanati F., Karatzas E., Baltoumas F.A., Stravopodis D.J., Eliopoulos A.G., Pavlopoulos G.A. (2021){' '}
         <strong>FLAME: a web tool for functional and literature enrichment analysis of multiple gene lists.</strong>{' '}
         <em>Biology</em> 10(7):665. doi:{' '}
-        <ExtLink href="https://doi.org/10.3390/biology10070665">10.3390/biology10070665</ExtLink>
+        <ExtLink href="https://doi.org/10.3390/biology10070665">10.3390/biology10070665</ExtLink> · PMID:{' '}
+        <ExtLink href="https://pubmed.ncbi.nlm.nih.gov/34356520/">34356520</ExtLink>
       </li>
     </ul>
   )

@@ -33,7 +33,7 @@ describe('parameters used', () => {
     expect(d.duration).toBe('2.3 s')
     expect(d.textSource).toBe('PDF text layer')
     expect(report.common.map((p) => p.label)).toEqual(['Entity recognition', 'Gene/protein names', 'Software'])
-    expect(report.common[2].value).toBe('OnTheFly 3.0.0')
+    expect(report.common[2].value).toBe('OnTheFly 3.0')
     expect(report.view).toEqual([{ label: 'Scope', value: 'This document: d1.pdf' }])
   })
 

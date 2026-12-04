@@ -3,6 +3,7 @@ import { asset, DEFAULT_FLAME_URL } from '../components/Header'
 import { useTheme } from '../theme'
 import type { AppConfig } from '../types'
 import { ExtLink, OnTheFlyCitations } from './helpParts'
+import { displayVersion } from '../version'
 
 /** "Latest Update:" with the date and time of the latest update (set when the app is built). */
 export function LatestUpdate() {
@@ -34,7 +35,7 @@ export default function About({ config }: { config: AppConfig | null }) {
       <header className="doc-hero about-hero">
         <img src={asset(theme === 'dark' ? 'logo-dark.svg' : 'logo.svg')} alt="OnTheFly" className="about-logo" width={364} height={80} />
         <div>
-          <h1>About OnTheFly{config?.version ? ` ${config.version}` : ''}</h1>
+          <h1>About OnTheFly{config?.version ? ` ${displayVersion(config.version)}` : ''}</h1>
           <p className="lead">
             OnTheFly is a text-mining web application that recognises biological entities in documents, shows them in
             the original layout with links to databases, and hands the genes over to Flame 3.0 for enrichment analysis.

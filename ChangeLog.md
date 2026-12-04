@@ -1,4 +1,4 @@
-### 2026-12-01: version 3.0.0
+### 2026-12-01: version 3.0
 OnTheFly 3.0 is a rewrite that keeps the text-mining part of OnTheFly 2.0.
 - R/Shiny is gone: the server is now a Python (FastAPI) application and the web app is written in React and TypeScript. One Docker image (`docker compose up`) contains the web app, the server and all document converters.
 - Every supported format (PDF, Office texts, spreadsheets, flat text, XML, images, PostScript, pasted text) is converted to PDF and displayed with pdf.js, keeping the original layout. pdf2htmlEX, unoconv, poppler and ImageMagick are no longer needed; OCR uses OCRmyPDF/Tesseract and PostScript uses Ghostscript.

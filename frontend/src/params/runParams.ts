@@ -7,6 +7,7 @@ import { organismName } from '../components/docState'
 import { targetName } from '../sections'
 import { groupEntities } from '../tables/grouping'
 import type { AppConfig, DocumentSection, LoadedDocument, Organism } from '../types'
+import { displayVersion } from '../version'
 
 export type { AnnotationRun } from '../types'
 
@@ -138,7 +139,7 @@ export function runReport(
   const tagger = (config?.taggerUrl ?? 'https://tagger.jensenlab.org').replace(/\/$/, '')
   common.push({ label: 'Entity recognition', value: `JensenLab tagger (${tagger}), dictionary-based; exact text offsets` })
   common.push({ label: 'Gene/protein names', value: 'STRING (https://string-db.org)' })
-  common.push({ label: 'Software', value: `OnTheFly ${config?.version ?? ''}`.trim() })
+  common.push({ label: 'Software', value: `OnTheFly ${displayVersion(config?.version)}`.trim() })
   return { common, documents, view }
 }
 

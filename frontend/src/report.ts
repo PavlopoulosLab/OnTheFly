@@ -9,6 +9,7 @@ import { geneRows } from './tables/geneExport'
 import { groupEntities } from './tables/grouping'
 import { buildRows, type EntityRow } from './tables/rows'
 import type { AppConfig, LoadedDocument, Organism, ProteinInfo, RefKey } from './types'
+import { displayVersion } from './version'
 
 /** Rows of the entity table in the report (larger sessions are cut, with a note). */
 export const REPORT_MAX_ROWS = 5000
@@ -113,7 +114,7 @@ footer{margin-top:40px;color:var(--muted);font-size:12px}
 </style></head>
 <body><main>
 <h1><span>OnTheFly</span> report</h1>
-<p class="sub">${esc(now.toLocaleString())} · ${esc(config?.version ? `OnTheFly ${config.version}` : 'OnTheFly')} · ${annotated.length} ${annotated.length === 1 ? 'document' : 'documents'}</p>
+<p class="sub">${esc(now.toLocaleString())} · ${esc(config?.version ? `OnTheFly ${displayVersion(config.version)}` : 'OnTheFly')} · ${annotated.length} ${annotated.length === 1 ? 'document' : 'documents'}</p>
 ${ocrDocs.length ? `<p class="warn"><b>OCR:</b> the text of ${esc(ocrDocs.map((d) => d.info.name).join(', '))} comes from image recognition; some terms may be misread or missing.</p>` : ''}
 <div class="tiles">${tiles}</div>
 
